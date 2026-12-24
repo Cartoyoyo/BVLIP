@@ -17,6 +17,7 @@ contexte reste lisible sans detourner l'oeil.
 """
 
 import os
+import re
 
 from qgis.core import (
     QgsFillSymbol, QgsInvertedPolygonRenderer, QgsLayoutExporter,
@@ -234,7 +235,9 @@ def build_layout(project, layers, values, charts_paths, title=None,
     layout.addLayoutItem(scale)
 
     # ---------------------------------------- Informations, moitie basse
-    restantes = _fill_bottom(layout, values, charts_paths)
+    notes = (details or {}).get("reserves") or []
+    top, ecourtees = _reserves_box(layout, notes)
+    restantes = _fill_bottom(layout, values, charts_paths, top)
 
     # ------------------------------------------------------------ Pied
     # La ligne des sources s'arrete avant la mention de droite : depuis que
@@ -277,12 +280,72 @@ def build_layout(project, layers, values, charts_paths, title=None,
             "sis": layers.get("sis"),
         },
     )
-    _build_sources_page(layout, title)
+    _build_sources_page(layout, title, notes if ecourtees else ())
     if detail_pages:
         _details_footers(layout, detail_pages)
     _warning_footers(layout)
 
     return layout, temporary
+
+
+# Encadre des reserves, sous la carte de la page 1.
+RESERVES_TOP = 148.5
+RESERVES_LINES = 5          # au-dela, la suite est en derniere page
+RESERVES_ROW = 3.0
+BOTTOM_TOP = 150.0          # haut des deux colonnes, sans reserve
+
+
+def _reserves_box(layout, notes):
+    """Encadre "Réserves" : ce que le lecteur doit savoir avant les chiffres.
+
+    Absent quand il n'y a rien a dire, et la page est alors ce qu'elle a
+    toujours ete. Renvoie (ordonnee ou commence la suite, vrai si le texte a
+    du etre ecourte).
+    """
+    if not notes:
+        return BOTTOM_TOP, False
+    size, width = 6.5, A4_WIDTH - 2 * MARGIN - 4.0
+    suite = "… Suite en dernière page."
+    retenues, lignes, ecourtees = [], 0, False
+    for index, note in enumerate(notes):
+        texte = "• " + note
+        besoin = _wrapped_lines(texte, width, size=size)
+        # Une ligne est gardee pour le renvoi tant qu'il reste des reserves.
+        reste = 1 if index < len(notes) - 1 else 0
+        if lignes + besoin + reste > RESERVES_LINES:
+            ecourtees = True
+            place = RESERVES_LINES - 1 - lignes
+            if place > 0:
+                texte = _cut_to_lines(texte, width, place, size)
+                retenues.append(texte)
+                lignes += place
+            retenues.append(suite)
+            lignes += 1
+            break
+        retenues.append(texte)
+        lignes += besoin
+    hauteur = 4.6 + lignes * RESERVES_ROW + 1.0
+    _rectangle(layout, MARGIN, RESERVES_TOP, A4_WIDTH - 2 * MARGIN, hauteur,
+               "253,243,241,255", 0)
+    _rectangle(layout, MARGIN, RESERVES_TOP, 0.8, hauteur,
+               _rgb(ROUGE.name()), 0)
+    _label(layout, "Réserves", MARGIN + 2.5, RESERVES_TOP + 0.8, 60, 4,
+           size=7.5, bold=True, color=ROUGE)
+    y = RESERVES_TOP + 4.6
+    for texte in retenues:
+        haut = _wrapped_lines(texte, width, size=size) * RESERVES_ROW
+        _label(layout, texte, MARGIN + 2.5, y, width, haut, size=size)
+        y += haut
+    return RESERVES_TOP + hauteur + 2.0, ecourtees
+
+
+def _cut_to_lines(text, width, lines, size):
+    """Le texte, ramene a ce nombre de lignes, coupe entre deux mots."""
+    mots = text.split(" ")
+    while len(mots) > 1 and _wrapped_lines(
+            " ".join(mots) + " …", width, size=size) > lines:
+        mots.pop()
+    return " ".join(mots) + " …"
 
 
 def _warning_footers(layout):
@@ -305,6 +368,8 @@ PAGE2_TOP = 26.0            # sous le titre de la page
 PAGE2_BOTTOM = A4_HEIGHT - 14.0
 ROW = 3.5                   # hauteur d'une ligne de tableau
 SECTION_GAP = 5.5           # avant un titre de section
+SHORT_PAGE = 130.0          # en deca, une page entamee accueille la suite
+MAP_TAIL = 7 * ROW          # lignes qui doivent suivre une carte
 HEADER_GAP = 4.2            # apres une ligne d'en-tetes de colonnes
 
 # Largeur moyenne d'un caractere a 6,4 points, en millimetres. Elle ne sert
@@ -632,7 +697,7 @@ class _Cursor:
         if self.y > PAGE2_TOP:
             self._add_page()
 
-    def section(self, title, reserve=0.0, page_break=False):
+    def section(self, title, reserve=0.0, page_break=False, keep=0):
         """Titre de section.
 
         reserve dit la hauteur du premier bloc a venir, quand il est plus haut
@@ -644,15 +709,24 @@ class _Cursor:
         portent une carte en profitent : une carte, sa legende et ses tableaux
         remplissent une page a eux seuls, et les faire commencer au milieu de
         la precedente ne gagnerait que quelques lignes en coupant la carte de
-        ce qu'elle illustre.
+        ce qu'elle illustre. Exception : une page a peine entamee, ou ne se
+        trouve que la fin de la section precedente. L'abandonner laissait des
+        pages presque blanches au milieu du rapport.
+
+        keep est le nombre de lignes a ne pas separer du titre.
         """
         self._repeat = None
         self._rank = None
         theme, color = SECTION_THEMES.get(title, (None, SECTION_RULE_DEFAULT))
         self.theme = theme
-        if page_break:
+        if page_break and self.y - PAGE2_TOP > SHORT_PAGE:
             self.new_page()
-        self.ensure(SECTION_GAP + 6.0 + max(2 * ROW, reserve))
+        # Une carte seule en bas de page laisse ses chiffres sur la suivante :
+        # on demande la place de ses premieres lignes avec elle.
+        if reserve:
+            reserve += MAP_TAIL
+        self.ensure(SECTION_GAP + 6.0 + max(
+            3 * ROW, reserve, keep * ROW))
         self.y += SECTION_GAP
         _label(self.layout, title, MARGIN, self.y, 186, 5,
                size=9.5, bold=True, page=self.page)
@@ -773,7 +847,7 @@ def _number(value, decimals=2):
         return ""
     if abs(value) >= 1000:
         return "{:,.0f}".format(value).replace(",", " ")
-    return ("{:." + str(decimals) + "f}").format(value)
+    return ("{:." + str(decimals) + "f}").format(value).replace(".", ",")
 
 
 def _yes_no(value):
@@ -1256,12 +1330,12 @@ SOURCES = (
     ("Zonages environnementaux",
      "ZNIEFF I et II, ZSC, ZPS, arrêté de protection de biotope, réserves "
      "naturelles nationale et régionale, parc naturel régional, Ramsar, "
-     "conservatoires d'espaces naturels, cœurs de parc national, réserves "
+     "conservatoires d'espaces naturels, parcs nationaux, réserves "
      "biologiques, réserves de biosphère, arrêtés de protection d'habitat",
      "INPN / Patrinat — Géoplateforme, WFS",
      "patrinat_znieff1, patrinat_znieff2, patrinat_sic, patrinat_zps, "
      "patrinat_apb, patrinat_rnn, patrinat_rnr, patrinat_pnr, "
-     "patrinat_ramsar, patrinat_cen, patrinat_pn, patrinat_rb, "
+     "patrinat_ramsar, patrinat_cen, patrinat_pn2, patrinat_rb, "
      "patrinat_bios, patrinat_aphn"),
     ("Zonages environnementaux", "Zones humides et tourbières BCAE",
      "Géoplateforme, WFS", "TOURBIERES_ZONES-HUMIDES.BCAE:bcae"),
@@ -1312,7 +1386,7 @@ SOURCES = (
 )
 
 
-def _build_sources_page(layout, title):
+def _build_sources_page(layout, title, notes=()):
     """Page finale listant l'origine de chaque donnee du rapport.
 
     A la difference des pages de detail, elle ne depend d'aucun resultat : le
@@ -1329,6 +1403,11 @@ def _build_sources_page(layout, title):
     _details_header(layout, index, title, first=True, heading=SOURCES_TITLE)
 
     cursor = _Cursor(layout, index, title, heading=SOURCES_TITLE)
+    if notes:
+        cursor.section("Réserves")
+        for note in notes:
+            cursor.paragraph("• " + note, size=CELL_SIZE, color=ARDOISE)
+        cursor.y += 3.0
     cursor.paragraph(
         "Chaque jeu de données que ce traitement peut interroger, qu'il ait "
         "été demandé ou non sur ce bassin précis. Tous les services - IGN "
@@ -1340,7 +1419,9 @@ def _build_sources_page(layout, title):
                    ("Thème", "Jeu de données", "Fournisseur / service",
                     "Couche ou référence technique"))
     for theme, dataset, provider, layer_ref in SOURCES:
-        cursor.row(SOURCES_COLUMNS, (theme, dataset, provider, layer_ref))
+        cursor.row(SOURCES_COLUMNS, (
+            theme, dataset, provider,
+            _fold(layer_ref, SOURCES_COLUMNS[3][1])))
     cursor.y += 1.5
     cursor.paragraph(
         "Les normes de rejet des stations de traitement (STEU) ne sont pas "
@@ -1410,7 +1491,7 @@ def _fill_leftovers(cursor, leftovers):
     chemin.
     """
     for section, rows in leftovers or ():
-        cursor.section(section)
+        cursor.section(section, keep=min(len(rows), 12))
         for label, value in rows:
             cursor.pair(label, _format(value))
 
@@ -1769,7 +1850,9 @@ def _fill_zonages(cursor, protected, context=None, biodiversite=None):
     # additionne la colonne de gauche pour verifier.
     cursor.y += 1.0
     cursor.row(ZONAGE_COLUMNS, (
-        "Total sans double compte", "", "",
+        "Total partiel, sans double compte"
+        if (protected or {}).get("partiel")
+        else "Total sans double compte", "", "",
         _number((protected or {}).get("total_ha")),
         _number((protected or {}).get("total_pct"), 1),
     ), bold=True)
@@ -1961,7 +2044,7 @@ def _fill_obstacles(cursor, roe, context=None):
     if reste > 0:
         # Ce reste n'existe que si le referentiel a rendu plus d'ouvrages que
         # le plafond de core.obstacles : la page, elle, ne tronque plus rien.
-        cursor.note("… et {0} ouvrage(s) au-dela du plafond de relevé."
+        cursor.note("… et {0} ouvrage(s) au-delà du plafond de relevé."
                     .format(reste))
 
 
@@ -2208,7 +2291,7 @@ def _fill_gauges(cursor, hydro):
                     .format(reste))
 
 
-def _fill_bottom(layout, values, charts_paths):
+def _fill_bottom(layout, values, charts_paths, top=BOTTOM_TOP):
     """Deux colonnes : les valeurs a gauche, les graphiques a droite.
 
     Renvoie les sections que la page n'a pas pu porter, a charge de
@@ -2225,7 +2308,6 @@ def _fill_bottom(layout, values, charts_paths):
     """
     from ..core.results import ALIASES, REPORT_SECTIONS
 
-    top = 150.0
     column_width = 88.0
     left = MARGIN
     right = MARGIN + column_width + 6
@@ -2269,17 +2351,65 @@ def _fill_bottom(layout, values, charts_paths):
     # la colonne est abandonne par le garde ci-dessous - en pratique le
     # graphique des zonages, dont les parts figurent de toute facon dans le
     # tableau de gauche et le detail dans le classeur.
-    for key, height in (("relief", 44), ("hypsometrie", 40),
-                        ("occupation", 40), ("zonages", 34)):
+    # L'encadre des reserves abaisse le haut de la colonne : les images se
+    # reduisent d'autant, sans quoi l'occupation du sol disparaissait.
+    bas = A4_HEIGHT - 16
+    echelle = min(1.0, (bas - top - 6.0) / (bas - BOTTOM_TOP - 6.0))
+    for key, height in (("relief", 44 * echelle), ("hypsometrie", 40 * echelle),
+                        ("occupation", 40 * echelle), ("zonages", 34)):
         path = (charts_paths or {}).get(key)
         if not path:
             continue
-        if chart_y + height > A4_HEIGHT - 16:
+        if chart_y + height > bas:
             break
         _picture(layout, path, right, chart_y, column_width, height)
         chart_y += height + 3
 
     return restantes
+
+
+def _fold(text, width, size=CELL_SIZE):
+    """Coupe les references techniques trop longues pour leur colonne.
+
+    "LANDCOVER.FORESTINVENTORY.V2:formation_vegetale" n'a pas d'espace : le
+    retour a la ligne ne sait pas ou le couper, et la fin sortait du cadre.
+    On lui donne des sauts de ligne la ou la reference respire, apres un
+    deux-points, un point, un tiret ou un souligne.
+    """
+    lignes = []
+    for mot in str(text).split(" "):
+        essai = "{0} {1}".format(lignes[-1], mot) if lignes else mot
+        if _text_width(essai, size) <= width * 0.97:
+            if lignes:
+                lignes[-1] = essai
+            else:
+                lignes.append(mot)
+            continue
+        courant = ""
+        for morceau in re.split(r"(?<=[:._-])", mot):
+            if courant and _text_width(courant + morceau, size) > width * 0.97:
+                lignes.append(courant)
+                courant = morceau
+            else:
+                courant += morceau
+        lignes.append(courant)
+    return "\n".join(lignes)
+
+
+def _text_width(text, size=CELL_SIZE, bold=False):
+    """Largeur rendue d'un texte sur une seule ligne, en millimetres."""
+    try:
+        from qgis.PyQt.QtGui import QFontMetricsF, QGuiApplication
+
+        screen = QGuiApplication.primaryScreen()
+        dpi = (screen.logicalDotsPerInchX() if screen else 0.0) or 96.0
+        font = QFont("Arial")
+        font.setBold(bold)
+        font.setPointSizeF(size * MEASURE_SCALE)
+        return (QFontMetricsF(font).boundingRect(str(text)).width()
+                * 25.4 / dpi / MEASURE_SCALE)
+    except Exception:      # pragma: no cover - poste sans police disponible
+        return len(str(text)) * CHAR_WIDTH
 
 
 def _ellipsize(text, width, size=CELL_SIZE, bold=True):
@@ -2309,8 +2439,9 @@ def _format(value):
         if abs(value) >= 1000:
             return "{:,.0f}".format(value).replace(",", " ")
         if abs(value) >= 100:
-            return "{:.1f}".format(value)
-        return "{:.3f}".format(value).rstrip("0").rstrip(".")
+            return "{:.1f}".format(value).replace(".", ",")
+        return "{:.3f}".format(value).rstrip("0").rstrip(".").replace(
+            ".", ",")
     if isinstance(value, int):
         return "{:,}".format(value).replace(",", " ")
     text = str(value)
@@ -2448,7 +2579,7 @@ def export_pdf(layout, path, dpi=200):
     result = exporter.exportToPdf(path, settings)
     if result != QgsLayoutExporter.ExportResult.Success:
         raise RuntimeError(
-            "Export PDF impossible ({0}). Le fichier est peut-etre ouvert "
+            "Export PDF impossible ({0}). Le fichier est peut-être ouvert "
             "dans un lecteur.".format(result)
         )
     return path

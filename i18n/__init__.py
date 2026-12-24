@@ -127,7 +127,7 @@ TR = {
         "fr": "Recalage sur le chevelu (m)",
         "en": "Re-snapping to the channel network (m)",
         "es": "Reajuste a la red de cauces (m)",
-        "pt": "Reajuste a rede de canais (m)",
+        "pt": "Reajuste à rede de canais (m)",
         "de": "Nachfang auf das Gerinnenetz (m)",
     },
     "thalweg_tip": {
@@ -149,7 +149,7 @@ TR = {
         "fr": "Rayon d'accrochage au réseau (m)",
         "en": "Snapping radius to the network (m)",
         "es": "Radio de ajuste a la red (m)",
-        "pt": "Raio de ajuste a rede (m)",
+        "pt": "Raio de ajuste à rede (m)",
         "de": "Fangradius zum Netz (m)",
     },
 
@@ -714,22 +714,26 @@ TR = {
               "Vorhaben.",
     },
     "dsinfo_autres": {
-        "fr": "Protections plus rares, réunies sous une case : cœurs de "
-              "parcs nationaux, réserves biologiques, réserves de biosphère "
-              "et arrêtés de protection d'habitat naturel (INPN). Chaque "
-              "site garde la mention de sa couche d'origine.",
-        "en": "Rarer protections under a single box: national park cores, "
-              "biological reserves, biosphere reserves and natural habitat "
-              "protection orders (INPN). Each site keeps its source layer.",
-        "es": "Protecciones más raras en una sola casilla: núcleos de "
-              "parques nacionales, reservas biológicas, reservas de la "
-              "biosfera y decretos de protección de hábitat (INPN).",
-        "pt": "Proteções mais raras numa só casa: núcleos de parques "
-              "nacionais, reservas biológicas, reservas da biosfera e "
-              "decretos de proteção de habitat (INPN).",
-        "de": "Seltenere Schutzgebiete in einem Feld: Kernzonen von "
-              "Nationalparks, biologische Reservate, Biosphärenreservate "
-              "und Lebensraumschutzerlasse (INPN).",
+        "fr": "Protections plus rares, réunies sous une case : parcs "
+              "nationaux (cœur et aire d'adhésion distingués), réserves "
+              "biologiques, réserves de biosphère et arrêtés de protection "
+              "d'habitat naturel (INPN). Chaque site garde la mention de sa "
+              "couche d'origine.",
+        "en": "Rarer protections under a single box: national parks (core "
+              "and buffer area told apart), biological reserves, biosphere "
+              "reserves and natural habitat protection orders (INPN). Each "
+              "site keeps its source layer.",
+        "es": "Protecciones más raras en una sola casilla: parques "
+              "nacionales (núcleo y zona de adhesión diferenciados), "
+              "reservas biológicas, reservas de la biosfera y decretos de "
+              "protección de hábitat (INPN).",
+        "pt": "Proteções mais raras numa só casa: parques nacionais (núcleo "
+              "e área de adesão distinguidos), reservas biológicas, reservas "
+              "da biosfera e decretos de proteção de habitat (INPN).",
+        "de": "Seltenere Schutzgebiete in einem Feld: Nationalparks "
+              "(Kernzone und Beitrittsgebiet getrennt), biologische "
+              "Reservate, Biosphärenreservate und Lebensraumschutzerlasse "
+              "(INPN).",
     },
     "dsinfo_zhim": {
         "fr": "Zones humides d'importance majeure de l'Observatoire national "
@@ -1937,7 +1941,7 @@ TR = {
     },
     "oversize_text": {
         "fr": "Ce bassin dépasse ce que le traitement charge et n'a pas été "
-              "calcule.\n\nIl faudrait {count} tronçons de réseau, quand la "
+              "calculé.\n\nIl faudrait {count} tronçons de réseau, quand la "
               "limite est de {budget}. Le bassin rendu serait tronqué, sans "
               "que rien ne l'indique sur la carte.",
         "en": "This watershed exceeds what the run will load and was not "
@@ -2010,7 +2014,7 @@ TR = {
         "de": "Anderen Auslass wählen",
     },
     "oversize_status": {
-        "fr": "✘ Bassin trop grand : calcul non lance.",
+        "fr": "✘ Bassin trop grand : calcul non lancé.",
         "en": "✘ Watershed too large: not computed.",
         "es": "✘ Cuenca demasiado grande: no calculada.",
         "pt": "✘ Bacia demasiado grande: não calculada.",
@@ -2145,6 +2149,28 @@ TR = {
         "fr": "Version {version}", "en": "Version {version}",
         "es": "Versión {version}", "pt": "Versão {version}",
         "de": "Version {version}",
+    },
+    "settings_cancel": {
+        "fr": "Annuler", "en": "Cancel", "es": "Cancelar",
+        "pt": "Cancelar", "de": "Abbrechen",
+    },
+    "settings_defaults": {
+        "fr": "Valeurs par défaut", "en": "Restore defaults",
+        "es": "Valores predeterminados", "pt": "Valores predefinidos",
+        "de": "Standardwerte",
+    },
+    "layers_rebuilt": {
+        "fr": "Des couches du bassin ne sont plus dans le projet : elles sont "
+              "refaites depuis le dernier calcul, le temps de l'opération.",
+        "en": "Some watershed layers are no longer in the project: they are "
+              "rebuilt from the last run, just for this operation.",
+        "es": "Algunas capas de la cuenca ya no están en el proyecto: se "
+              "rehacen a partir del último cálculo, solo para esta operación.",
+        "pt": "Algumas camadas da bacia já não estão no projeto: são refeitas "
+              "a partir do último cálculo, só para esta operação.",
+        "de": "Einige Layer des Einzugsgebiets sind nicht mehr im Projekt: "
+              "Sie werden für diesen Vorgang aus der letzten Berechnung neu "
+              "erstellt.",
     },
     "close": {
         "fr": "Fermer", "en": "Close", "es": "Cerrar",

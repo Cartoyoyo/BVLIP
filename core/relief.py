@@ -180,7 +180,7 @@ def extract(dem_info, geometry, upstream=None, outlet=None,
 
     dataset = gdal.Open(dem_info["path"])
     if dataset is None:
-        raise ReliefError("Modele de terrain illisible : {0}".format(
+        raise ReliefError("Modèle de terrain illisible : {0}".format(
             dem_info["path"]))
     window, buffer_width, buffer_height = _window(dem_info, bbox, max_cells)
     band = dataset.GetRasterBand(1)
@@ -189,7 +189,7 @@ def extract(dem_info, geometry, upstream=None, outlet=None,
     nodata = band.GetNoDataValue()
     dataset = None
     if grid is None:
-        raise ReliefError("Lecture impossible du modele de terrain.")
+        raise ReliefError("Lecture impossible du modèle de terrain.")
 
     grid = np.asarray(grid, dtype=np.float32)
     if nodata is not None:

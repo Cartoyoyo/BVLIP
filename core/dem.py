@@ -522,8 +522,8 @@ def _repair(band, origin, resolution, layer, report=None):
         resolved = total - int(mask.sum())
         if not mask.any():
             if report is not None:
-                report("  {0} maille(s) aberrante(s) corrigee(s) en "
-                       "redemandant le MNT a {1:.0f} m.".format(total, fine))
+                report("  {0} maille(s) aberrante(s) corrigée(s) en "
+                       "redemandant le MNT à {1:.0f} m.".format(total, fine))
             return total
 
     # Le doute persiste : on comble depuis les voisines, faute de mieux.
@@ -534,10 +534,16 @@ def _repair(band, origin, resolution, layer, report=None):
     gdal.FillNodata(band, None, FILL_SEARCH_CELLS, 0)
     band.FlushCache()
     if report is not None:
-        report("  {0} maille(s) aberrante(s) : {1} reprise(s) a maille fine, "
-               "{2} comblee(s) par interpolation.".format(
+        report("  {0} maille(s) aberrante(s) : {1} reprise(s) à maille fine, "
+               "{2} comblée(s) par interpolation.".format(
                    total, resolved, remaining))
     return total
+
+
+def _has_ground(rows):
+    """Une altitude plausible, et non nulle, dans ces lignes du raster ?"""
+    return bool(((rows >= Z_MIN_PLAUSIBLE) & (rows <= Z_MAX_PLAUSIBLE)
+                 & (rows != 0)).any())
 
 
 def download_dem(bbox, output_path, resolution=None, layer=LAYER_DEM,
@@ -561,8 +567,8 @@ def download_dem(bbox, output_path, resolution=None, layer=LAYER_DEM,
         resolution, count, ceiling = choose_resolution(bbox, ceiling)
         if resolution != RESOLUTION_STEPS[0]:
             report(
-                "Emprise de {0:.0f} km2 : maille portee a {1:.0f} m pour "
-                "tenir dans la memoire disponible ({2:.1f} Mpx au lieu de "
+                "Emprise de {0:.0f} km² : maille portée à {1:.0f} m pour "
+                "tenir dans la mémoire disponible ({2:.1f} Mpx au lieu de "
                 "{3:.1f}).".format(
                     area_km2, resolution, count / 1e6,
                     pixel_count(bbox, RESOLUTION_STEPS[0]) / 1e6)
@@ -572,12 +578,12 @@ def download_dem(bbox, output_path, resolution=None, layer=LAYER_DEM,
     xmin, ymin, xmax, ymax = snapped
 
     total_pixels = width * height
-    report("MNT : {0} x {1} px a {2:.0f} m ({3:.1f} Mpx)".format(
+    report("MNT : {0} x {1} px à {2:.0f} m ({3:.1f} Mpx)".format(
         width, height, resolution, total_pixels / 1e6))
     if total_pixels > ceiling:
         raise DemError(
-            "Emprise de {0:.0f} km2 : meme a {1:.0f} m de maille, le calcul "
-            "demanderait {2:.0f} millions de mailles alors que la memoire "
+            "Emprise de {0:.0f} km² : même à {1:.0f} m de maille, le calcul "
+            "demanderait {2:.0f} millions de mailles alors que la mémoire "
             "disponible n'en permet que {3:.0f}. Fermez des applications, ou "
             "choisissez un exutoire plus en amont.".format(
                 area_km2, resolution, total_pixels / 1e6, ceiling / 1e6)
@@ -589,7 +595,7 @@ def download_dem(bbox, output_path, resolution=None, layer=LAYER_DEM,
         options=["COMPRESS=DEFLATE", "PREDICTOR=3", "TILED=YES"],
     )
     if dataset is None:
-        raise DemError("Creation impossible du fichier {0}".format(output_path))
+        raise DemError("Création impossible du fichier {0}".format(output_path))
 
     dataset.SetGeoTransform((xmin, resolution, 0.0, ymax, 0.0, -resolution))
     srs = osr.SpatialReference()
@@ -628,7 +634,7 @@ def download_dem(bbox, output_path, resolution=None, layer=LAYER_DEM,
         store(tiles[0], download(tiles[0]))
     else:
         workers = _fetch_workers(tiles[0][2], tiles[0][3])
-        report("  {0} dalle(s), {1} en parallele".format(
+        report("  {0} dalle(s), {1} en parallèle".format(
             len(tiles), workers))
         done = 0
         # Par lots de la taille du parallelisme : les charges utiles en vol
@@ -644,17 +650,28 @@ def download_dem(bbox, output_path, resolution=None, layer=LAYER_DEM,
             for tile, payload in zip(batch, payloads):
                 store(tile, payload)
                 done += 1
-            report("    {0}/{1} dalles ecrites".format(done, len(tiles)))
+            report("    {0}/{1} dalles écrites".format(done, len(tiles)))
 
     band.FlushCache()
+    # En mer ou hors de France, le service repond, mais sans une seule
+    # altitude : autant le dire avant de chercher a reparer le vide.
+    # Par bandes, pour ne pas charger d'un coup un raster de cent millions
+    # de mailles.
+    if not any(_has_ground(band.ReadAsArray(0, top, width,
+                                            min(1024, height - top)))
+               for top in range(0, height, 1024)):
+        raise DemError(
+            "Pas de relief disponible à cet endroit : le point est en mer ou "
+            "hors de la couverture du RGE ALTI de l'IGN (France "
+            "métropolitaine). Déplacez l'exutoire.")
     voids = _repair(band, (xmin, ymax), resolution, layer, report)
     stats = band.ComputeStatistics(False)
     dataset = None  # ferme et ecrit le fichier
 
-    report("MNT ecrit : altitudes de {0:.1f} a {1:.1f} m".format(
+    report("MNT écrit : altitudes de {0:.1f} à {1:.1f} m".format(
         stats[0], stats[1]))
     if stats[1] <= stats[0]:
-        raise DemError("MNT constant : la couche interrogee est probablement "
+        raise DemError("MNT constant : la couche interrogée est probablement "
                        "hors emprise de couverture.")
 
     return {

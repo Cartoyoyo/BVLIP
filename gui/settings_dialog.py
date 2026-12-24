@@ -57,6 +57,13 @@ class SettingsDialog(QDialog):
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
             | QDialogButtonBox.StandardButton.RestoreDefaults
         )
+        # Textes poses ici : ceux de Qt suivent la langue de QGIS et non
+        # celle du plugin, et restaient en anglais.
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(
+            tr("settings_cancel", lang))
+        buttons.button(
+            QDialogButtonBox.StandardButton.RestoreDefaults
+        ).setText(tr("settings_defaults", lang))
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         buttons.button(QDialogButtonBox.StandardButton.RestoreDefaults).clicked.connect(

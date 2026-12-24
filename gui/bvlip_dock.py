@@ -493,6 +493,13 @@ class BvlipDock(QDockWidget):
         self.btn_preview.setToolTip(tr("preview_tip", lang))
         self.btn_view3d.setText(tr("btn_view3d", lang))
         self.btn_view3d.setToolTip(tr("view3d_tip", lang))
+        # Un panneau etroit coupait les intitules : la police des boutons est
+        # fixe, leur largeur minimale est donc celle de leur texte. En deca,
+        # l'ascenseur horizontal du panneau prend le relais.
+        for button in (self.btn_pick, self.btn_basemap, self.btn_run,
+                       self.btn_cancel, self.btn_report, self.btn_preview,
+                       self.btn_view3d):
+            button.setMinimumWidth(button.sizeHint().width() + 8)
         self.lbl_status.setText(tr("ready", lang))
         self.progress.setFormat(tr("progress_fmt", lang))
         self._refresh_outlet_label()
@@ -740,7 +747,10 @@ class BvlipDock(QDockWidget):
         self._allow_small_basin = False
         self._resume = None
 
-        self.last_result = None
+        # Le resultat precedent reste en main tant que le nouveau n'est pas
+        # la : un calcul annule ou en echec ne doit pas emporter le rapport
+        # et la vue 3D du bassin deja calcule, dont les couches sont encore
+        # dans le projet. Voir _on_finished.
         self._running = True
         self._started = time.time()
         self._click_of_run = self.outlet
@@ -963,8 +973,9 @@ class BvlipDock(QDockWidget):
         if not charts.available():
             self.log(tr("no_charts", self.lang))
         try:
+            layers, rebuilt = self._usable_layers()
             with builder.prepared_layout(
-                self.last_result, self.last_layers,
+                self.last_result, layers, rebuilt=rebuilt,
                 progress=lambda m: self.log("  " + str(m)),
             ) as prepared:
                 page = prepared[0]
@@ -982,6 +993,16 @@ class BvlipDock(QDockWidget):
             self._running = False
             self._started = 0.0
             self.set_controls_enabled(True)
+
+    def _usable_layers(self):
+        """Couches du dernier bassin, refaites si le projet ne les a plus."""
+        from ..core import results
+
+        layers, rebuilt = results.usable_layers(
+            self.last_result, self.last_layers)
+        if rebuilt:
+            self.log(tr("layers_rebuilt", self.lang))
+        return layers, rebuilt
 
     def show_view3d(self):
         """Ouvre le bloc-diagramme du bassin, tournant a la souris.
@@ -1001,8 +1022,9 @@ class BvlipDock(QDockWidget):
             self._status(tr("view3d_missing", self.lang))
             return
         try:
+            layers, _rebuilt = self._usable_layers()
             View3dDialog(
-                relief, self.lang, self, layers=self.last_layers
+                relief, self.lang, self, layers=layers
             ).exec()
         except Exception as exc:
             self.log(tr("done_error", self.lang, error=exc))
@@ -1068,8 +1090,9 @@ class BvlipDock(QDockWidget):
         if not excel.available():
             self.log(tr("no_workbook", self.lang))
         try:
+            layers, rebuilt = self._usable_layers()
             produced = builder.build_report(
-                self.last_result, self.last_layers, path,
+                self.last_result, layers, path, rebuilt=rebuilt,
                 progress=lambda m: self.log("  " + str(m)),
             )
             self.log(tr("report_done", self.lang, path=produced["pdf"]))

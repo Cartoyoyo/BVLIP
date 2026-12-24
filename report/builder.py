@@ -15,9 +15,11 @@ import shutil
 import tempfile
 from contextlib import contextmanager
 
-from qgis.core import QgsLayoutExporter, QgsProject
+from qgis.core import NULL, QgsLayoutExporter, QgsProject
 from qgis.PyQt.QtCore import QRectF, QSize
 
+from ..core import reserves
+from ..core.results import REPORT_SECTIONS, place_name
 from . import charts, excel, layout as layout_module
 
 
@@ -31,9 +33,7 @@ def _title_of(values):
             # une barre oblique, souvent la meme repetee : on garde la
             # premiere, qui est la denomination principale.
             first = str(value).split("/")[0].strip()
-            return "Bassin versant — {0}".format(
-                first[:1].upper() + first[1:]
-            )
+            return "Bassin versant — {0}".format(place_name(first))
     return "Bassin versant {0}".format(values.get("id_bv", ""))
 
 
@@ -41,7 +41,8 @@ def _subtitle_of(values):
     bits = []
     if values.get("surface_km2") is not None:
         bits.append("{0:.3f} km² ({1:.1f} ha)".format(
-            values["surface_km2"], values.get("surface_ha", 0.0)))
+            values["surface_km2"], values.get("surface_ha") or 0.0
+        ).replace(".", ","))
     if values.get("me_code_eu"):
         bits.append("masse d'eau {0}".format(values["me_code_eu"]))
     if values.get("x_exutoire") is not None:
@@ -58,7 +59,14 @@ def _values_of(layers):
     feature = next(basin.getFeatures(), None)
     if feature is None:
         raise RuntimeError("La couche du bassin versant est vide.")
-    return {field.name(): feature[field.name()] for field in basin.fields()}
+    # Un champ vide arrive en QVariant nul, qui n'est pas None : "is not None"
+    # le laisse passer, et le premier calcul dessus echoue. Il est ramene ici
+    # une fois pour toutes.
+    return {
+        field.name(): (None if feature[field.name()] == NULL
+                       else feature[field.name()])
+        for field in basin.fields()
+    }
 
 
 def _map_image(layout, path, dpi=150):
@@ -84,7 +92,7 @@ def _map_image(layout, path, dpi=150):
 
 
 @contextmanager
-def prepared_layout(result, layers, progress=None):
+def prepared_layout(result, layers, progress=None, rebuilt=()):
     """Monte la page A4 du bassin, la tient le temps qu'on s'en serve, puis
     fait le menage.
 
@@ -92,6 +100,10 @@ def prepared_layout(result, layers, progress=None):
     impression. Elle est donc montee ici une fois pour toutes, plutot que dans
     chacun d'eux - c'est la seule facon de garantir que ce qui s'affiche a
     l'ecran est exactement ce qui sortira du PDF.
+
+    rebuilt porte les couches refaites pour l'occasion - voir
+    results.usable_layers : la legende les inscrit au projet, d'ou elles
+    doivent repartir a la sortie.
 
     Rend (mise en page, valeurs du bassin, chemins des graphiques, repertoire
     de travail). Le menage a la sortie porte sur les couches de service -
@@ -103,6 +115,11 @@ def prepared_layout(result, layers, progress=None):
             progress(message)
 
     values = _values_of(layers)
+    title, subtitle = _title_of(values), _subtitle_of(values)
+    # Apres le titre, qui ne doit pas annoncer "masse d'eau non interrogé".
+    values = reserves.completer(
+        values, result.get("non_interroges"),
+        [name for _section, names in REPORT_SECTIONS for name in names])
     workdir = tempfile.mkdtemp(prefix="bvlip_rapport_")
     project = QgsProject.instance()
     temporary = []
@@ -115,7 +132,7 @@ def prepared_layout(result, layers, progress=None):
         report("Mise en page A4...")
         page, temporary = layout_module.build_layout(
             project, layers, values, charts_paths,
-            title=_title_of(values), subtitle=_subtitle_of(values),
+            title=title, subtitle=subtitle,
             # La seconde page vit de listes, que la table du bassin ne peut
             # pas porter : elle les prend directement dans le resultat.
             details={
@@ -132,16 +149,19 @@ def prepared_layout(result, layers, progress=None):
                 "gestion_eau": result.get("gestion_eau"),
                 "pressions": result.get("pressions"),
                 "biodiversite": result.get("biodiversite"),
+                "reserves": reserves.textes(result),
             },
         )
-        yield page, values, charts_paths, workdir
+        yield page, values, charts_paths, workdir, (title, subtitle)
     finally:
-        for layer in temporary:
-            project.removeMapLayer(layer.id())
+        for layer in list(temporary) + list(rebuilt):
+            if project.mapLayer(layer.id()) is not None:
+                project.removeMapLayer(layer.id())
         shutil.rmtree(workdir, ignore_errors=True)
 
 
-def build_report(result, layers, pdf_path, with_workbook=True, progress=None):
+def build_report(result, layers, pdf_path, with_workbook=True, progress=None,
+                 rebuilt=()):
     """Produit le rapport du bassin et renvoie les chemins ecrits.
 
     result est le dictionnaire du pipeline, layers celui des couches memoire.
@@ -151,8 +171,8 @@ def build_report(result, layers, pdf_path, with_workbook=True, progress=None):
         if progress is not None:
             progress(message)
 
-    with prepared_layout(result, layers, progress) as prepared:
-        page, values, charts_paths, workdir = prepared
+    with prepared_layout(result, layers, progress, rebuilt) as prepared:
+        page, values, charts_paths, workdir, headings = prepared
 
         report("Export PDF...")
         layout_module.export_pdf(page, pdf_path)
@@ -165,7 +185,7 @@ def build_report(result, layers, pdf_path, with_workbook=True, progress=None):
             produced["xlsx"] = excel.build_workbook(
                 values, result.get("land_cover"), layers.get("reseau"),
                 charts_paths, map_png, xlsx_path,
-                _title_of(values), _subtitle_of(values),
+                headings[0], headings[1],
                 protected=result.get("protected"),
                 structures=result.get("structures"),
                 steu=result.get("steu"),

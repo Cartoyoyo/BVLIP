@@ -125,7 +125,7 @@ def _algorithm(name):
         if registry.algorithmById(prefix + name) is not None:
             return prefix + name
     raise DelineationError(
-        "L'algorithme GRASS {0} est introuvable. Verifiez que le fournisseur "
+        "L'algorithme GRASS {0} est introuvable. Vérifiez que le fournisseur "
         "GRASS est actif dans les options de Processing.".format(name)
     )
 
@@ -142,7 +142,7 @@ def _window_around(dataset, x, y, radius_m):
     col_max = min(dataset.RasterXSize - 1, col + radius)
     row_max = min(dataset.RasterYSize - 1, row + radius)
     if col_max < col_min or row_max < row_min:
-        raise DelineationError("L'exutoire tombe hors du MNT telecharge.")
+        raise DelineationError("L'exutoire tombe hors du MNT téléchargé.")
     return (col_min, row_min, col_max - col_min + 1, row_max - row_min + 1)
 
 
@@ -191,7 +191,7 @@ def snap_to_thalweg(streams_path, accumulation_path, x, y,
     streams_ds = gdal.Open(streams_path)
     accumulation_ds = gdal.Open(accumulation_path)
     if streams_ds is None or accumulation_ds is None:
-        raise DelineationError("Rasters d'ecoulement illisibles.")
+        raise DelineationError("Rasters d'écoulement illisibles.")
     transform = streams_ds.GetGeoTransform()
     origin_x, pixel_x, _, origin_y, _, pixel_y = transform
 
@@ -241,7 +241,7 @@ def snap_to_thalweg(streams_path, accumulation_path, x, y,
         if eligible.any():
             chosen = pick(window, eligible, accumulation)
             if radius > radius_m:
-                origin = "chevelu, a {0:.0f} m de recherche".format(radius)
+                origin = "chevelu, à {0:.0f} m de recherche".format(radius)
             break
 
     if chosen is None:
@@ -406,7 +406,43 @@ def snap_by_descent(streams_path, accumulation_path, drainage_path,
     }
 
 
-def delineate(dem_info, outlet, workdir, threshold=STREAM_THRESHOLD,
+def _reset_grass():
+    """Ferme la session GRASS que QGIS aurait laissee ouverte.
+
+    Processing garde la session ouverte quand un algorithme GRASS s'arrete
+    sur une erreur. Le calcul suivant s'y raccroche et y retrouve ses entrees
+    par leur nom de parametre - "elevation" - et non par leur fichier : il
+    travaille alors, sans rien signaler, sur le relief du calcul precedent.
+    La fermeture ne supprime rien, elle fait repartir le suivant de zero.
+    """
+    try:
+        from grassprovider.grass_utils import GrassUtils
+    except ImportError:      # versions qui rangent le fournisseur ailleurs
+        try:
+            from processing.algs.grass7.Grass7Utils import (
+                Grass7Utils as GrassUtils,
+            )
+        except ImportError:
+            return
+    try:
+        GrassUtils.endGrassSession()
+    except Exception:      # noqa: BLE001 - pas de session, rien a fermer
+        return
+
+
+def delineate(*args, **kwargs):
+    """Delimite le bassin, sur une session GRASS propre du debut a la fin.
+
+    Voir _delineate pour les parametres, et _reset_grass pour la raison.
+    """
+    _reset_grass()
+    try:
+        return _delineate(*args, **kwargs)
+    finally:
+        _reset_grass()
+
+
+def _delineate(dem_info, outlet, workdir, threshold=STREAM_THRESHOLD,
               snap_radius=SNAP_RADIUS, simplify_cells=SIMPLIFY_CELLS,
               upstream_km=0.0, upstream=None, validate=None,
               progress=None, feedback=None):
@@ -438,7 +474,7 @@ def delineate(dem_info, outlet, workdir, threshold=STREAM_THRESHOLD,
     drainage = os.path.join(workdir, "drainage.tif")
     streams = os.path.join(workdir, "streams.tif")
 
-    report("Ecoulements et accumulation (r.watershed)...")
+    report("Écoulements et accumulation (r.watershed)...")
     # Ecoulement simple (-s), et non le multiple par defaut.
     #
     # r.water.outlet, qui extrait le bassin, ne connait pas le chevelu : il ne
@@ -501,9 +537,9 @@ def delineate(dem_info, outlet, workdir, threshold=STREAM_THRESHOLD,
 
         shape = _largest_polygon(vectors)
         if shape is None:
-            return None, ("Aucun bassin versant n'a pu etre extrait. "
-                          "L'exutoire est probablement hors du reseau "
-                          "d'ecoulement.")
+            return None, ("Aucun bassin versant n'a pu être extrait. "
+                          "L'exutoire est probablement hors du réseau "
+                          "d'écoulement.")
 
         surface = shape.area()
         # Le raster d'accumulation annonce combien de mailles se deversent
@@ -515,20 +551,20 @@ def delineate(dem_info, outlet, workdir, threshold=STREAM_THRESHOLD,
         expected = candidate["accumulation"] * cell_area
         if expected > 0 and surface < 0.5 * expected:
             return None, (
-                "Bassin incoherent : {0:.2f} ha extraits alors que "
-                "l'exutoire draine {1:.2f} ha d'apres le modele de "
+                "Bassin incohérent : {0:.2f} ha extraits alors que "
+                "l'exutoire draine {1:.2f} ha d'après le modèle de "
                 "terrain.".format(surface / 1e4, expected / 1e4))
         if surface < 20 * cell_area:
             return None, (
-                "Bassin degenere ({0:.0f} m2, {1:.0f} mailles) : l'exutoire "
-                "n'est pas tombe sur un talweg. Augmentez le rayon "
-                "d'accrochage ou deplacez le point.".format(
+                "Bassin dégénéré ({0:.0f} m², {1:.0f} mailles) : l'exutoire "
+                "n'est pas tombé sur un talweg. Augmentez le rayon "
+                "d'accrochage ou déplacez le point.".format(
                     surface, surface / cell_area))
         return (shape, raster), None
 
     def announce(candidate):
-        report("  decale de {0:.1f} m ({1}) : {2:.0f} mailles drainees, "
-               "soit {3:.2f} km2".format(
+        report("  décalé de {0:.1f} m ({1}) : {2:.0f} mailles drainées, "
+               "soit {3:.2f} km²".format(
                    candidate["shift"], candidate["origine"],
                    candidate["accumulation"],
                    candidate["accumulation"] * cell_area / 1e6))
@@ -599,7 +635,7 @@ def delineate(dem_info, outlet, workdir, threshold=STREAM_THRESHOLD,
     # que si elle fait mieux : le chemin qui fonctionne reste premier.
     if upstream and (produced is None or (trust is not None
                                           and trust < CONTAINMENT_MIN)):
-        report("Bassin non confirme : reprise en suivant l'ecoulement "
+        report("Bassin non confirmé : reprise en suivant l'écoulement "
                "depuis l'amont...")
         second = snap_by_descent(streams, accumulation, drainage, upstream,
                                  outlet[0], outlet[1], minimum)
@@ -632,16 +668,16 @@ def delineate(dem_info, outlet, workdir, threshold=STREAM_THRESHOLD,
     # pres d'une ligne de partage des eaux plutot que sur le bon talweg.
     stability = 1.0
     if not upstream:
-        report("Controle de stabilite : huit exutoires voisins...")
+        report("Contrôle de stabilité : huit exutoires voisins...")
         stability, unstable_area = stability_check(
             geometry, outlet[0], outlet[1], minimum)
         if stability < STABILITY_MIN_IOU:
             raise DelineationError(
-                "Exutoire instable : un deplacement d'une seule maille "
-                "suffit a faire basculer le bassin de {0:.2f} ha vers un "
+                "Exutoire instable : un déplacement d'une seule maille "
+                "suffit à faire basculer le bassin de {0:.2f} ha vers un "
                 "autre de {1:.2f} ha (recouvrement {2:.0f} %). Le point est "
-                "probablement pose pres d'une ligne de partage des eaux. "
-                "Deplacez-le, meme de quelques metres.".format(
+                "probablement posé près d'une ligne de partage des eaux. "
+                "Déplacez-le, même de quelques mètres.".format(
                     area / 1e4, unstable_area / 1e4, 100 * stability))
 
     raw_perimeter = geometry.length()
@@ -654,11 +690,11 @@ def delineate(dem_info, outlet, workdir, threshold=STREAM_THRESHOLD,
                 not smoothed.isEmpty() and smoothed.isGeosValid()
             ) else simplified
             area = geometry.area()
-            report("Contour simplifie a {0:.0f} m : perimetre {1:.0f} m au "
+            report("Contour simplifié à {0:.0f} m : périmètre {1:.0f} m au "
                    "lieu de {2:.0f} m".format(
                        tolerance, geometry.length(), raw_perimeter))
 
-    report("Bassin : {0:.3f} km2".format(area / 1e6))
+    report("Bassin : {0:.3f} km²".format(area / 1e6))
     return {
         "geometry": geometry,
         "perimetre_brut_m": raw_perimeter,

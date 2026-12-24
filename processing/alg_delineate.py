@@ -93,29 +93,29 @@ class DelineateWatershedAlgorithm(QgsProcessingAlgorithm):
 
     def shortHelpString(self):  # noqa: N802
         return self.tr(
-            "Delimite, pour chaque point de la couche d'entree, le bassin "
-            "versant topographique draine par ce point.\n\n"
-            "Le modele numerique de terrain RGE ALTI et le reseau "
-            "hydrographique BD TOPO sont telecharges automatiquement depuis "
-            "la Geoplateforme IGN : aucune donnee n'est a preparer.\n\n"
-            "L'exutoire est d'abord accroche sur le reseau BD TOPO, puis "
-            "recale sur la maille de plus forte accumulation du MNT. Ces deux "
-            "reglages sont determinants : un exutoire tombe a cote du talweg "
+            "Délimite, pour chaque point de la couche d'entrée, le bassin "
+            "versant topographique drainé par ce point.\n\n"
+            "Le modèle numérique de terrain RGE ALTI et le réseau "
+            "hydrographique BD TOPO sont téléchargés automatiquement depuis "
+            "la Géoplateforme IGN : aucune donnée n'est à préparer.\n\n"
+            "L'exutoire est d'abord accroché sur le réseau BD TOPO, puis "
+            "recalé sur la maille de plus forte accumulation du MNT. Ces deux "
+            "réglages sont déterminants : un exutoire tombé à côté du talweg "
             "produit un bassin de quelques ares au lieu de plusieurs "
-            "kilometres carres.\n\n"
+            "kilomètres carrés.\n\n"
             "Un exutoire dont le bassin demanderait de charger plus de "
-            "80 000 troncons est refuse plutot que rendu tronque : un bassin coupe au bord de "
+            "80 000 tronçons est refusé plutôt que rendu tronqué : un bassin coupé au bord de "
             "l'emprise garde l'allure d'un bassin juste et rien en aval ne "
             "sait plus qu'il est faux. Cochez alors l'option des bassins "
             "hors gabarit, ou reprenez l'exutoire plus en amont.\n\n"
-            "Quand aucun cours d'eau BD TOPO n'est numerise a proximite du "
-            "point - frequent en tete de bassin versant, sur les fosses et "
-            "ruisseaux intermittents - le traitement echoue par defaut. "
+            "Quand aucun cours d'eau BD TOPO n'est numérisé à proximité du "
+            "point - fréquent en tête de bassin versant, sur les fossés et "
+            "ruisseaux intermittents - le traitement échoue par défaut. "
             "L'option du mode petit bassin versant recale alors l'exutoire "
-            "sur le seul MNT, sans le filtre du lineaire BD TOPO ni "
-            "controle de coherence en aval : le resultat n'est pas "
-            "confirme, a verifier au cas par cas.\n\n"
-            "Ne fonctionne que sur le territoire francais couvert par le "
+            "sur le seul MNT, sans le filtre du linéaire BD TOPO ni "
+            "contrôle de cohérence en aval : le résultat n'est pas "
+            "confirmé, à vérifier au cas par cas.\n\n"
+            "Ne fonctionne que sur le territoire français couvert par le "
             "RGE ALTI."
         )
 
@@ -128,7 +128,7 @@ class DelineateWatershedAlgorithm(QgsProcessingAlgorithm):
         ))
         self.addParameter(QgsProcessingParameterNumber(
             self.SNAP_RADIUS,
-            self.tr("Rayon d'accrochage au reseau BD TOPO (m)"),
+            self.tr("Rayon d'accrochage au réseau BD TOPO (m)"),
             Qgis.ProcessingNumberParameterType.Double, defaultValue=50.0,
             minValue=0.0, maxValue=1000.0,
         ))
@@ -140,7 +140,7 @@ class DelineateWatershedAlgorithm(QgsProcessingAlgorithm):
         ))
         self.addParameter(QgsProcessingParameterNumber(
             self.RESOLUTION,
-            self.tr("Resolution du MNT en metres (0 pour l'ajuster "
+            self.tr("Résolution du MNT en mètres (0 pour l'ajuster "
                     "automatiquement)"),
             Qgis.ProcessingNumberParameterType.Double, defaultValue=0.0,
             minValue=0.0, maxValue=100.0,
@@ -153,7 +153,7 @@ class DelineateWatershedAlgorithm(QgsProcessingAlgorithm):
         ))
         self.addParameter(QgsProcessingParameterNumber(
             self.THRESHOLD,
-            self.tr("Seuil d'ouverture des ecoulements (mailles)"),
+            self.tr("Seuil d'ouverture des écoulements (mailles)"),
             Qgis.ProcessingNumberParameterType.Integer, defaultValue=200,
             minValue=10, maxValue=100000,
         ))
@@ -163,22 +163,22 @@ class DelineateWatershedAlgorithm(QgsProcessingAlgorithm):
         # L'ordre et les defauts sont ceux du catalogue, si bien qu'une
         # donnee ajoutee apparait ici sans qu'on y touche.
         self.addParameter(QgsProcessingParameterEnum(
-            self.DATASETS, self.tr("Donnees a rapatrier"),
+            self.DATASETS, self.tr("Données à rapatrier"),
             options=self._dataset_labels(), allowMultiple=True,
             defaultValue=self._dataset_defaults(),
         ))
         self.addParameter(QgsProcessingParameterBoolean(
             self.OVERSIZE,
             self.tr("Autoriser les bassins hors gabarit (plus de 80 000 "
-                    "troncons : tres long, maille grossiere)"),
+                    "tronçons : très long, maille grossière)"),
             defaultValue=False,
         ))
         self.addParameter(QgsProcessingParameterBoolean(
             self.SMALL_BASIN,
             self.tr("Mode petit bassin versant : si aucun cours d'eau "
                     "BD TOPO n'est accessible autour du point, recaler "
-                    "l'exutoire sur le MNT seul, sans controle de "
-                    "coherence sur le reseau"),
+                    "l'exutoire sur le MNT seul, sans contrôle de "
+                    "cohérence sur le réseau"),
             defaultValue=False,
         ))
         self.addParameter(QgsProcessingParameterFeatureSink(
@@ -244,7 +244,7 @@ class DelineateWatershedAlgorithm(QgsProcessingAlgorithm):
             point = _point_of(feature, transform)
             if point is None:
                 feedback.reportError(
-                    self.tr("Entite {0} : geometrie ponctuelle absente, "
+                    self.tr("Entité {0} : géométrie ponctuelle absente, "
                             "ignoree.").format(feature.id())
                 )
                 continue
@@ -268,7 +268,7 @@ class DelineateWatershedAlgorithm(QgsProcessingAlgorithm):
                 )
             except Exception as exc:
                 feedback.reportError(
-                    self.tr("Exutoire {0} echoue : {1}").format(label, exc)
+                    self.tr("Exutoire {0} échoué : {1}").format(label, exc)
                 )
                 feedback.setProgress(100.0 * (index + 1) / total)
                 continue
@@ -305,12 +305,12 @@ class DelineateWatershedAlgorithm(QgsProcessingAlgorithm):
                     outlet_sink.addFeature(item, QgsFeatureSink.Flag.FastInsert)
 
             succeeded += 1
-            feedback.pushInfo(self.tr("   surface : {0:.4f} km2").format(
+            feedback.pushInfo(self.tr("   surface : {0:.4f} km²").format(
                 result["delineation"]["area"] / 1e6))
             feedback.setProgress(100.0 * (index + 1) / total)
 
         feedback.pushInfo(
-            self.tr("{0} bassin(s) delimite(s) sur {1}.").format(succeeded, total)
+            self.tr("{0} bassin(s) délimité(s) sur {1}.").format(succeeded, total)
         )
         self._outputs = {self.OUTPUT: sink_id}
         if outlet_id:

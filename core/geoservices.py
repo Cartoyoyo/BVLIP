@@ -99,7 +99,7 @@ def _explain(reply):
     try:
         body = bytes(reply.content()).decode("utf-8", "replace")
     except (AttributeError, TypeError):
-        return "reponse illisible"
+        return "réponse illisible"
     found = re.search(r"<[^>]*Exception[^>]*>(.*?)</", body, re.S)
     text = found.group(1) if found else body
     text = " ".join(text.split())
@@ -148,7 +148,7 @@ def _fetch(url, timeout=DEFAULT_TIMEOUT, no_cache=False, allow_empty=False):
         if error == QgsBlockingNetworkRequest.ErrorCode.NoError:
             return bytes(reply.content())
 
-        last = blocking.errorMessage() or "erreur reseau"
+        last = blocking.errorMessage() or "erreur réseau"
         status = reply.attribute(
             QNetworkRequest.Attribute.HttpStatusCodeAttribute
         )
@@ -165,13 +165,13 @@ def _fetch(url, timeout=DEFAULT_TIMEOUT, no_cache=False, allow_empty=False):
             # dit precisement ce qui cloche. Sans lui, l'utilisateur n'a qu'un
             # code et aucune piste.
             raise GeoserviceError(
-                "Acces refuse par {0} (HTTP {1}) : {2}".format(
+                "Accès refusé par {0} (HTTP {1}) : {2}".format(
                     url.split("?")[0], status, _explain(reply))
             )
         if attempt < RETRIES - 1:
             time.sleep(RETRY_DELAY * (attempt + 1))
     raise GeoserviceError(
-        "Acces impossible a {0} ({1})".format(url.split("?")[0], last)
+        "Accès impossible à {0} ({1})".format(url.split("?")[0], last)
     )
 
 
@@ -186,7 +186,7 @@ def fetch_json(url, timeout=DEFAULT_TIMEOUT):
         return json.loads(payload.decode("utf-8"))
     except ValueError as exc:
         raise GeoserviceError(
-            "Reponse illisible de {0} : {1}".format(url.split("?")[0], exc)
+            "Réponse illisible de {0} : {1}".format(url.split("?")[0], exc)
         ) from exc
 
 
@@ -254,10 +254,10 @@ def _wfs_page(typename, bbox, page_size, start_index, resource_id, timeout,
     # la Geoplateforme a rendu un releve de metriques de supervision, avec
     # un code 200, a la place du GeoJSON demande.
     raise GeoserviceError(
-        "Le service a repondu autre chose que du GeoJSON pour {0}, sur "
+        "Le service a répondu autre chose que du GeoJSON pour {0}, sur "
         "{1} tentatives etalees sur {2:.0f} s, URL variee a chaque fois "
         "pour sortir du cache. C'est une panne du service, pas de la "
-        "requete : reessayez dans un moment. Debut de la reponse : "
+        "requête : réessayez dans un moment. Début de la réponse : "
         "{3}".format(
             typename, attempts, sum(WFS_BODY_RETRY_DELAYS),
             " ".join(head.decode("utf-8", "replace").split())[:120])
@@ -297,7 +297,7 @@ def wfs_pages(typename, bbox=None, resource_id=None,
             return
         if max_features is not None and total >= max_features:
             raise WfsLimitError(
-                "Plus de {0} entites dans l'emprise pour {1}, budget que "
+                "Plus de {0} entités dans l'emprise pour {1}, budget que "
                 "le traitement s'est fixe. Le service, lui, en servirait "
                 "davantage.".format(max_features, typename)
             )
@@ -421,7 +421,7 @@ def wms_bil(bbox, width, height, layer=LAYER_DEM, timeout=DEFAULT_TIMEOUT):
     if len(payload) != expected:
         head = payload[:200].decode("utf-8", "replace")
         raise GeoserviceError(
-            "Reponse WMS inattendue : {0} octets au lieu de {1}. Debut de la "
-            "reponse : {2}".format(len(payload), expected, head)
+            "Réponse WMS inattendue : {0} octets au lieu de {1}. Début de la "
+            "réponse : {2}".format(len(payload), expected, head)
         )
     return payload

@@ -191,7 +191,7 @@ class View3dDialog(QDialog):
         self.setWindowFlags(
             self.windowFlags() & ~Qt.WindowType.WindowContextHelpButtonHint
         )
-        self.resize(1200, 760)
+        self._fit_to_screen()
 
         self.axes = None
         self.figure = None
@@ -228,6 +228,32 @@ class View3dDialog(QDialog):
             self._refresh_web()
 
     # ------------------------------------------------------------- Montage
+
+    def _fit_to_screen(self):
+        """1200 x 760, sans jamais deborder de l'ecran.
+
+        Sur un portable de 1366 x 720, le bouton Fermer tombait sous la barre
+        des taches. La marge laisse la place du cadre et du titre de la
+        fenetre, que resize ne compte pas.
+        """
+        parent = self.parentWidget()
+        screen = parent.screen() if parent is not None else None
+        if screen is None:
+            screen = QApplication.primaryScreen()
+        if screen is None:            # pragma: no cover - poste sans ecran
+            self.resize(1200, 680)
+            return
+        area = screen.availableGeometry()
+        width = min(1200, area.width() - 30)
+        height = min(760, area.height() - 50)
+        self.resize(width, height)
+        self.move(area.x() + (area.width() - width) // 2,
+                  area.y() + max(0, (area.height() - height - 40) // 2))
+
+    def _factor(self):
+        """L'exageration ecrite avec le separateur decimal de la langue."""
+        text = "{0:.1f}×".format(self.exaggeration)
+        return text if self.lang == "en" else text.replace(".", ",")
 
     @property
     def _ready(self):
@@ -582,7 +608,7 @@ class View3dDialog(QDialog):
         exag_row = QHBoxLayout()
         exag_row.addWidget(QLabel(tr("view3d_exaggeration", self.lang)))
         exag_row.addStretch(1)
-        self.label_exaggeration = QLabel("{0:.1f}×".format(self.exaggeration))
+        self.label_exaggeration = QLabel(self._factor())
         exag_row.addWidget(self.label_exaggeration)
         column.addLayout(exag_row)
 
@@ -718,9 +744,7 @@ class View3dDialog(QDialog):
         placer.
         """
         self.exaggeration = value / 10.0
-        self.label_exaggeration.setText("{0:.1f}×".format(
-            self.exaggeration
-        ))
+        self.label_exaggeration.setText(self._factor())
         if self.web is not None:
             self.web.run_js("window.bvlip && window.bvlip.exaggeration({0})"
                             .format(self.exaggeration))
@@ -1287,19 +1311,18 @@ class View3dDialog(QDialog):
 
     def _html_texts(self):
         """Libelles traduits de la page 3D, export et onglet web."""
-        import numpy as np
-
-        grid = np.asarray(self.relief["grid"], dtype=float)
+        low, high = charts.relief_bounds(self.relief)
         return {
             "title": tr("view3d_html_title", self.lang),
             "subtitle": tr(
                 "view3d_html_subtitle", self.lang,
-                low="{0:.0f}".format(float(np.nanmin(grid))),
-                high="{0:.0f}".format(float(np.nanmax(grid))),
+                low="{0:.0f}".format(low),
+                high="{0:.0f}".format(high),
             ),
             "hint": tr("view3d_html_hint", self.lang),
             "reset": tr("view3d_html_reset", self.lang),
             "exaggeration": tr("view3d_exaggeration", self.lang),
             "nowebgl": tr("view3d_html_nowebgl", self.lang),
+            "decimal": "." if self.lang == "en" else ",",
             "legend": tr("view3d_legend_title", self.lang),
         }

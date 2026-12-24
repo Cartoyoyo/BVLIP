@@ -11,6 +11,7 @@ un puits Processing.
 """
 
 import os
+import re
 import shutil
 import tempfile
 import time
@@ -18,7 +19,7 @@ import time
 from . import (
     agriculture, biodiversite, dem, delineation, eau, landcover, metrics,
     network, obstacles, population, prelevements, pressions, protected,
-    relief, steu, waterbody,
+    relief, reserves, steu, waterbody,
 )
 from . import datasets as catalogue
 from .delineation import CONTAINMENT_MIN
@@ -218,7 +219,11 @@ def run(x, y, options=None, progress=None, feedback=None, cancelled=None,
     if owned:
         options.workdir = tempfile.mkdtemp(prefix=WORKDIR_PREFIX)
     try:
-        return _run(x, y, options, progress, feedback, cancelled, resume)
+        result = _run(x, y, options, progress, feedback, cancelled, resume)
+        if result is not None:
+            result["non_interroges"] = reserves.non_interroges(
+                result, options.datasets)
+        return result
     finally:
         if owned:
             _discard(options.workdir)
@@ -263,15 +268,15 @@ def _run(x, y, options, progress, feedback, cancelled, resume):
         # Pas de chevelu BD TOPO a proximite : on retombe sur une emprise
         # carree autour du point, sans reseau de reference. Voir
         # network.small_basin_extent pour ce que ca laisse de non verifie.
-        step(0, "Aucun cours d'eau BD TOPO a proximite : emprise de secours "
-                "sans reseau de reference (mode petit bassin versant).")
+        step(0, "Aucun cours d'eau BD TOPO à proximité : emprise de secours "
+                "sans réseau de référence (mode petit bassin versant).")
         network_result = network.small_basin_extent(
             x, y, buffer_m=options.small_basin_buffer,
         )
     if stop():
         return None
 
-    step(1, "Telechargement du MNT")
+    step(1, "Téléchargement du MNT")
     dem_info = dem.download_dem(
         network_result["bbox"], os.path.join(workdir, "mnt.tif"),
         resolution=options.resolution,
@@ -281,7 +286,7 @@ def _run(x, y, options, progress, feedback, cancelled, resume):
     if stop():
         return None
 
-    step(2, "Delimitation du bassin")
+    step(2, "Délimitation du bassin")
     delineation_result = delineation.delineate(
         dem_info, network_result["outlet"], workdir,
         threshold=options.stream_threshold,
@@ -307,15 +312,15 @@ def _run(x, y, options, progress, feedback, cancelled, resume):
     )
     delineation_result["part_reseau_dedans"] = containment
     if containment is not None:
-        step(2, "Reseau strictement amont contenu dans le bassin : "
+        step(2, "Réseau strictement amont contenu dans le bassin : "
                 "{0:.0f} %".format(100 * containment))
         if containment < CONTAINMENT_MIN:
             raise delineation.DelineationError(
-                "Le bassin obtenu ne contient que {0:.0f} % du reseau "
-                "hydrographique strictement a l'amont de l'exutoire : ce "
-                "n'est pas le bassin de ce cours d'eau, l'exutoire est tombe "
-                "sur un autre ecoulement. Elargissez le rayon de recalage sur "
-                "le chevelu, ou deplacez le point.".format(100 * containment)
+                "Le bassin obtenu ne contient que {0:.0f} % du réseau "
+                "hydrographique strictement à l'amont de l'exutoire : ce "
+                "n'est pas le bassin de ce cours d'eau, l'exutoire est tombé "
+                "sur un autre écoulement. Élargissez le rayon de recalage sur "
+                "le chevelu, ou déplacez le point.".format(100 * containment)
             )
 
     result = {
@@ -336,7 +341,12 @@ def _run(x, y, options, progress, feedback, cancelled, resume):
         "gestion_eau": None,
         "pressions": None,
         "biodiversite": None,
+        # Tout ce que le journal doit dire, puis ce qui doit suivre le
+        # bassin jusque dans le PDF et le classeur - voir core.reserves.
         "avertissements": [],
+        "reserves": [],
+        "pannes": [],
+        "non_interroges": (),
         "affinage": None,
         "relief": None,
     }
@@ -347,25 +357,30 @@ def _run(x, y, options, progress, feedback, cancelled, resume):
     # qu'un bassin coupe garde l'allure d'un bassin juste - et que le
     # controle de contenance du reseau, calcule sur ce meme reseau tronque,
     # le valide au lieu de l'alerter.
+    def reserve(message):
+        result["avertissements"].append(message)
+        result["reserves"].append(message)
+
     if network_result.get("truncated"):
-        result["avertissements"].append(
-            "Reseau amont incomplet : le plafond d'emprise a ete atteint "
-            "avant d'avoir remonte tout le chevelu. Le bassin est tronque."
+        reserve(
+            "Réseau amont incomplet : le plafond d'emprise a été atteint "
+            "avant d'avoir remonté tout le chevelu. Le bassin est tronqué."
         )
     if network_result.get("small_basin"):
-        result["avertissements"].append(
-            "Mode petit bassin versant : aucun cours d'eau BD TOPO n'etait "
-            "accessible autour du point, l'exutoire n'a donc ete recale que "
-            "sur le MNT et aucun controle de coherence n'a pu s'appuyer sur "
-            "le reseau. Le lineaire hydrographique, la densite de drainage "
-            "et les cours d'eau nommes ne sont pas disponibles."
+        reserve(
+            "Mode petit bassin versant : aucun cours d'eau BD TOPO n'était "
+            "accessible autour du point, l'exutoire n'a donc été recalé que "
+            "sur le MNT et aucun contrôle de cohérence n'a pu s'appuyer sur "
+            "le réseau. Le linéaire hydrographique, la densité de drainage "
+            "et les cours d'eau nommés ne sont pas disponibles."
         )
     edge = _basin_on_edge(delineation_result["geometry"], dem_info)
     if edge:
-        result["avertissements"].append(
+        reserve(
             "Le contour du bassin affleure le bord du MNT sur {0} : il est "
-            "coupe par l'emprise de calcul et non par la ligne de partage "
-            "des eaux. La surface annoncee est un minorant.".format(edge)
+            "coupé par l'emprise de calcul ou par la limite des données de "
+            "l'IGN (frontière), et non par la ligne de partage des eaux. La "
+            "surface annoncée est un minorant.".format(edge)
         )
 
     if options.refine:
@@ -387,7 +402,7 @@ def _run(x, y, options, progress, feedback, cancelled, resume):
             # affichait alors un avertissement qui contredisait l'etape
             # elle-meme.
             result["avertissements"].append(
-                "Affinage sans effet : meme recadre sur le bassin, le calcul "
+                "Affinage sans effet : même recadré sur le bassin, le calcul "
                 "ne descend pas sous la maille de {0:.0f} m.".format(
                     result["dem"]["resolution"])
             )
@@ -407,29 +422,32 @@ def _run(x, y, options, progress, feedback, cancelled, resume):
     except Exception as exc:      # noqa: BLE001 - le relief est un confort
         result["relief"] = None
         result["avertissements"].append(
-            "Relief non conserve, les vues en relief ne seront pas "
+            "Relief non conservé, les vues en relief ne seront pas "
             "disponibles : {0}".format(exc)
         )
 
     # Les trois etapes suivantes sont de l'enrichissement : un service
     # indisponible ne doit pas faire perdre le bassin, deja calcule.
     if options.with_metrics:
-        step(4, "Caracteristiques morphometriques")
+        step(4, "Caractéristiques morphométriques")
         try:
             result["metrics"] = metrics.compute(
                 delineation_result, network_result,
                 progress=lambda m: step(4, m),
             )
         except Exception as exc:
-            result["avertissements"].append(
-                "Metriques non calculees : {0}".format(exc)
-            )
+            reserve("Métriques non calculées : {0}".format(exc))
+    if result["relief"] is not None and result["metrics"]:
+        # La grille du relief deborde du bassin : ses extremes sont ceux des
+        # versants voisins. Les vues affichent ceux du bassin.
+        result["relief"]["z_min_m"] = result["metrics"]["z_min_m"]
+        result["relief"]["z_max_m"] = result["metrics"]["z_max_m"]
     if stop():
         return result
 
     outlet = delineation_result["outlet"]
     if options.wants("masse_eau", "meso", "her"):
-        step(5, "Masses d'eau et hydroecoregion")
+        step(5, "Masses d'eau et hydroécorégion")
         # Trois lectures ponctuelles sur le meme service, independantes : une
         # nappe introuvable ne doit pas emporter la masse d'eau de surface.
         if options.wants("masse_eau"):
@@ -438,25 +456,28 @@ def _run(x, y, options, progress, feedback, cancelled, resume):
                     *outlet, detailed=options.water_body_details,
                 )
             except Exception as exc:
+                result["pannes"].append("masse_eau")
                 result["avertissements"].append(
-                    "Masse d'eau non identifiee : {0}".format(exc)
+                    "Masse d'eau non identifiée : {0}".format(exc)
                 )
         if options.wants("meso"):
             try:
                 step(5, "Masse d'eau souterraine")
                 result["groundwater"] = waterbody.find_groundwater(*outlet)
             except Exception as exc:
+                result["pannes"].append("meso")
                 result["avertissements"].append(
-                    "Masse d'eau souterraine non identifiee : {0}".format(exc)
+                    "Masse d'eau souterraine non identifiée : {0}".format(exc)
                 )
         if options.wants("her"):
             try:
-                step(5, "Hydroecoregion")
+                step(5, "Hydroécorégion")
                 result["hydroecoregion"] = waterbody.find_hydroecoregion(
                     *outlet)
             except Exception as exc:
+                result["pannes"].append("her")
                 result["avertissements"].append(
-                    "Hydroecoregion non identifiee : {0}".format(exc)
+                    "Hydroécorégion non identifiée : {0}".format(exc)
                 )
     if stop():
         return result
@@ -473,10 +494,14 @@ def _run(x, y, options, progress, feedback, cancelled, resume):
                 progress=lambda m: step(6, m),
             )
             cover = result["land_cover"]
-            if cover.get("carhab_erreur"):
-                result["avertissements"].append(
-                    "Habitats CarHab non établis : {0}".format(
-                        cover["carhab_erreur"]))
+            for key, label in (("corine", "Corine Land Cover"),
+                               ("bati", "Bâti BD TOPO"),
+                               ("foret", "BD Forêt"),
+                               ("carhab", "Habitats CarHab")):
+                if cover.get(key + "_erreur"):
+                    result["avertissements"].append(
+                        "{0} : donnée non établie, {1}".format(
+                            label, cover[key + "_erreur"]))
             carhab = cover.get("carhab") or {}
             if carhab.get("couche_tronquee"):
                 result["avertissements"].append(
@@ -484,18 +509,18 @@ def _run(x, y, options, progress, feedback, cancelled, resume):
                     "polygones sur {1} ; les parts portent sur tous.".format(
                         landcover.MAX_CARHAB_COUCHE, carhab["nb"]))
             if cover.get("carhab") is not None and not carhab.get("nb"):
-                result["avertissements"].append(
+                reserve(
                     "Habitats CarHab : aucun polygone sur ce bassin, que la "
                     "couverture nationale n'atteint pas encore.")
         except Exception as exc:
             result["avertissements"].append(
-                "Occupation du sol non etablie : {0}".format(exc)
+                "Occupation du sol non établie : {0}".format(exc)
             )
     if stop():
         return result
 
     if options.wants("rpg", "bio", "prairies", "aoc", "haies", "onf"):
-        step(7, "Agriculture declaree")
+        step(7, "Agriculture déclarée")
         try:
             result["agriculture"] = agriculture.compute(
                 delineation_result["geometry"],
@@ -511,7 +536,7 @@ def _run(x, y, options, progress, feedback, cancelled, resume):
                 result["avertissements"].append(message)
         except Exception as exc:
             result["avertissements"].append(
-                "Agriculture non etablie : {0}".format(exc)
+                "Agriculture non établie : {0}".format(exc)
             )
     if stop():
         return result
@@ -526,11 +551,11 @@ def _run(x, y, options, progress, feedback, cancelled, resume):
             )
             for message in result["protected"].get("erreurs") or ():
                 result["avertissements"].append(
-                    "Zonage non interroge : {0}".format(message)
+                    "Zonage non interrogé : {0}".format(message)
                 )
         except Exception as exc:
             result["avertissements"].append(
-                "Zonages environnementaux non etablis : {0}".format(exc)
+                "Zonages environnementaux non établis : {0}".format(exc)
             )
     if stop():
         return result
@@ -547,13 +572,13 @@ def _run(x, y, options, progress, feedback, cancelled, resume):
                 result["avertissements"].append(message)
         except Exception as exc:
             result["avertissements"].append(
-                "Biodiversite non relevee : {0}".format(exc)
+                "Biodiversité non relevée : {0}".format(exc)
             )
     if stop():
         return result
 
     if options.wants("roe", "hydrometrie"):
-        step(9, "Obstacles a l'ecoulement")
+        step(9, "Obstacles à l'écoulement")
         try:
             # La densite d'obstacles se rapporte au lineaire de la BD TOPO
             # dans le bassin, calcule a l'etape des metriques. Sans elle, le
@@ -570,7 +595,7 @@ def _run(x, y, options, progress, feedback, cancelled, resume):
                 result["avertissements"].append(message)
         except Exception as exc:
             result["avertissements"].append(
-                "Obstacles a l'ecoulement non releves : {0}".format(exc)
+                "Obstacles à l'écoulement non relevés : {0}".format(exc)
             )
 
     if stop():
@@ -590,14 +615,14 @@ def _run(x, y, options, progress, feedback, cancelled, resume):
                 result["avertissements"].append(message)
         except Exception as exc:
             result["avertissements"].append(
-                "SAGE et Vigicrues non releves : {0}".format(exc)
+                "SAGE et Vigicrues non relevés : {0}".format(exc)
             )
 
     if stop():
         return result
 
     if options.wants("steu"):
-        step(11, "Stations de traitement des eaux usees")
+        step(11, "Stations de traitement des eaux usées")
         try:
             values = steu.compute(
                 delineation_result["geometry"],
@@ -608,7 +633,7 @@ def _run(x, y, options, progress, feedback, cancelled, resume):
                 result["avertissements"].append(message)
         except Exception as exc:
             result["avertissements"].append(
-                "Stations de traitement non relevees : {0}".format(exc)
+                "Stations de traitement non relevées : {0}".format(exc)
             )
 
     if stop():
@@ -626,7 +651,7 @@ def _run(x, y, options, progress, feedback, cancelled, resume):
                 result["avertissements"].append(message)
         except Exception as exc:
             result["avertissements"].append(
-                "Population non estimee : {0}".format(exc)
+                "Population non estimée : {0}".format(exc)
             )
 
     if stop():
@@ -644,7 +669,7 @@ def _run(x, y, options, progress, feedback, cancelled, resume):
                 result["avertissements"].append(message)
         except Exception as exc:
             result["avertissements"].append(
-                "Prelevements d'eau non releves : {0}".format(exc)
+                "Prélèvements d'eau non relevés : {0}".format(exc)
             )
 
     if stop():
@@ -663,7 +688,7 @@ def _run(x, y, options, progress, feedback, cancelled, resume):
                 result["avertissements"].append(message)
         except Exception as exc:
             result["avertissements"].append(
-                "Pression anthropique non relevee : {0}".format(exc)
+                "Pression anthropique non relevée : {0}".format(exc)
             )
 
     return result
@@ -790,7 +815,7 @@ def _refine(network_result, coarse_dem, coarse_basin, options, workdir,
 
     coarse_resolution = coarse_dem["resolution"]
     if coarse_resolution <= dem.RESOLUTION_STEPS[0]:
-        say("Deja calcule a la maille la plus fine : rien a affiner.")
+        say("Déjà calculé à la maille la plus fine : rien à affiner.")
         return None
 
     # La marge demandee est respectee telle quelle. L'elargir ne pourrait pas
@@ -805,12 +830,12 @@ def _refine(network_result, coarse_dem, coarse_basin, options, workdir,
             bbox, options.max_pixels
         )
         if resolution >= coarse_resolution:
-            say("Le bassin recadre ne permet pas de descendre sous "
-                "{0:.0f} m : affinage abandonne.".format(coarse_resolution))
+            say("Le bassin recadré ne permet pas de descendre sous "
+                "{0:.0f} m : affinage abandonné.".format(coarse_resolution))
             return None
 
-        say("Recadrage sur le bassin ({0:.0f} km2 avec {1:.0f} m de marge) : "
-            "maille ramenee de {2:.0f} m a {3:.0f} m ({4:.1f} Mpx).".format(
+        say("Recadrage sur le bassin ({0:.0f} km² avec {1:.0f} m de marge) : "
+            "maille ramenée de {2:.0f} m à {3:.0f} m ({4:.1f} Mpx).".format(
                 (bbox[2] - bbox[0]) * (bbox[3] - bbox[1]) / 1e6, margin,
                 coarse_resolution, resolution, count / 1e6))
 
@@ -838,13 +863,13 @@ def _refine(network_result, coarse_dem, coarse_basin, options, workdir,
         if _touches(fine_basin["geometry"], bbox, 2 * resolution):
             # Le contour fin sort du recadrage : la premiere passe avait
             # sous-estime le bassin. On elargit et on recommence, une fois.
-            say("Le contour affleure le bord du recadrage : marge elargie.")
+            say("Le contour affleure le bord du recadrage : marge élargie.")
             margin *= REFINE_MARGIN_GROWTH
             continue
 
         before = coarse_basin["area"] / 1e6
         after = fine_basin["area"] / 1e6
-        say("Affinage : {0:.3f} km2 a {1:.0f} m, contre {2:.3f} km2 a "
+        say("Affinage : {0:.3f} km² à {1:.0f} m, contre {2:.3f} km² à "
             "{3:.0f} m ({4:+.2f} %).".format(
                 after, resolution, before, coarse_resolution,
                 100 * (after - before) / before if before else 0.0))
@@ -860,7 +885,7 @@ def _refine(network_result, coarse_dem, coarse_basin, options, workdir,
             },
         }
 
-    say("Affinage abandonne : le contour deborde encore apres elargissement.")
+    say("Affinage abandonné : le contour déborde encore après élargissement.")
     return None
 
 
@@ -870,10 +895,10 @@ def summary(result):
         return "Traitement interrompu."
     delineated = result["delineation"]
     lines = [
-        "Surface : {0:.4f} km2 ({1:.2f} ha)".format(
+        "Surface : {0:.4f} km² ({1:.2f} ha)".format(
             delineated["area"] / 1e6, delineated["area"] / 1e4
         ),
-        "Perimetre : {0:.0f} m".format(delineated["perimeter"]),
+        "Périmètre : {0:.0f} m".format(delineated["perimeter"]),
         "Exutoire : {0:.1f} ; {1:.1f}".format(*delineated["outlet"]),
     ]
     values = result.get("metrics")
@@ -895,10 +920,12 @@ def summary(result):
     zonages = result.get("protected")
     if zonages and zonages.get("total_pct") is not None:
         lines.append("Sous zonage environnemental : {0:.0f} % "
-                     "({1} sites)".format(zonages["total_pct"],
-                                          zonages["nb_sites"]))
+                     "({1} site{2})".format(
+                         zonages["total_pct"], zonages["nb_sites"],
+                         "s" if (zonages["nb_sites"] or 0) > 1 else ""))
     structures = (result.get("structures") or {}).get("roe")
     if structures:
-        lines.append("Obstacles a l'ecoulement : {0}".format(
+        lines.append("Obstacles à l'écoulement : {0}".format(
             structures["nb"]))
-    return "\n".join(lines)
+    # Virgule decimale, comme dans le rapport.
+    return re.sub(r"(?<=\d)\.(?=\d)", ",", "\n".join(lines))

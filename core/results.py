@@ -1346,18 +1346,24 @@ def build_layers(result, click_point, basin_id=None):
     Renvoie (couches, identifiant, valeurs par groupe). Les couches ne sont pas
     ajoutees au projet : c'est a l'appelant de decider ou les ranger.
     """
-    groups, basin_id = build_attributes(
-        result["delineation"], result["network"], click_point,
-        result["metrics"], result["water_body"], basin_id,
-        result["land_cover"], result.get("affinage"),
-        result.get("protected"), result.get("structures"),
-        result.get("groundwater"), result.get("hydroecoregion"),
-        result.get("agriculture"), result.get("steu"),
-        result.get("prelevements"), result.get("population"),
-        gestion_eau=result.get("gestion_eau"),
-        pressions=result.get("pressions"),
-        biodiversite=result.get("biodiversite"),
-    )
+    if result.get("attributs"):
+        # Couches refaites apres coup - voir usable_layers : memes valeurs,
+        # meme identifiant, meme date que la premiere fois.
+        groups, basin_id, click_point = result["attributs"]
+    else:
+        groups, basin_id = build_attributes(
+            result["delineation"], result["network"], click_point,
+            result["metrics"], result["water_body"], basin_id,
+            result["land_cover"], result.get("affinage"),
+            result.get("protected"), result.get("structures"),
+            result.get("groundwater"), result.get("hydroecoregion"),
+            result.get("agriculture"), result.get("steu"),
+            result.get("prelevements"), result.get("population"),
+            gestion_eau=result.get("gestion_eau"),
+            pressions=result.get("pressions"),
+            biodiversite=result.get("biodiversite"),
+        )
+        result["attributs"] = (groups, basin_id, click_point)
 
     basin = _memory_layer("Polygon", "Bassin versant", BASIN_FIELDS)
     basin.dataProvider().addFeature(
@@ -1491,6 +1497,31 @@ def build_layers(result, click_point, basin_id=None):
 
 
 # --------------------------------------------------------------- Affichage
+
+def usable_layers(result, layers):
+    """Couches du bassin, celles qui n'existent plus etant refaites.
+
+    Retirer une couche du projet, ou ouvrir un nouveau projet, detruit
+    l'objet que le panneau gardait en main : le rapport s'arretait alors sur
+    "wrapped C/C++ object has been deleted". Le resultat du calcul, lui, est
+    toujours la, et suffit a refaire la couche.
+
+    Renvoie (couches, couches refaites). Les secondes n'appartiennent a aucun
+    projet : a l'appelant de les y retirer s'il les y a mises.
+    """
+    from qgis.PyQt import sip
+
+    gone = [key for key, layer in layers.items()
+            if layer is not None and sip.isdeleted(layer)]
+    if not gone:
+        return layers, []
+    fresh, _basin_id, _groups = build_layers(result, None)
+    style_layers(fresh)
+    usable = dict(layers)
+    for key in gone:
+        usable[key] = fresh.get(key)
+    return usable, [usable[key] for key in gone if usable[key] is not None]
+
 
 def style_layers(layers):
     """Applique une symbologie lisible aux couches produites."""
@@ -2114,6 +2145,35 @@ def _style_parcelles(layer):
     layer.setOpacity(0.75)
 
 
+# Mots qui restent en minuscules quand on recompose un nom ecrit en capitales.
+_SMALL_WORDS = frozenset((
+    "a", "à", "au", "aux", "avec", "canal", "confluence", "d", "de",
+    "depuis", "des", "du", "en", "et", "étang", "jusqu", "jusqu'à", "l",
+    "la", "le", "les", "retenue", "rivière", "ruisseau", "sa", "son",
+    "sous", "sur", "torrent",
+))
+
+
+def place_name(label):
+    """Nom de cours d'eau ou de zone, avec les capitales d'un nom propre.
+
+    La BD TOPO ecrit "ruisseau de Godinière" : seule l'initiale est a
+    relever, tout mettre en minuscules en faisait un "ruisseau de godinière".
+    La BD Carthage ecrit "LA BESBRE", dont il faut recomposer la casse.
+    """
+    import re
+
+    label = str(label)
+    if label.isupper():
+        label = re.sub(
+            r"[^\W\d_]+",
+            lambda word: (word.group(0).lower()
+                          if word.group(0).lower() in _SMALL_WORDS
+                          else word.group(0).capitalize()),
+            label)
+    return label[:1].upper() + label[1:]
+
+
 def group_label(groups):
     """Nom du groupe de couches, tire de ce que le bassin a d'identifiable.
 
@@ -2133,15 +2193,15 @@ def group_label(groups):
         # ordinaire.
         label = str(label).split("/")[0]
         label = label.replace("(NC)", "").replace("(nc)", "")
-        label = " ".join(label.split())
-        label = label[:1].upper() + label[1:].lower()
+        label = place_name(" ".join(label.split()))
         if len(label) > 45:
             label = label[:44].rstrip() + "…"
     else:
         label = identity.get("id_bv", "")
     area = metrics_values.get("surface_km2")
     if area is not None:
-        return "BVLIP - {0} ({1:.2f} km²)".format(label, area)
+        return "BVLIP - {0} ({1} km²)".format(
+            label, "{0:.2f}".format(area).replace(".", ","))
     return "BVLIP - {0}".format(label)
 
 

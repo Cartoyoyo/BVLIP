@@ -84,21 +84,25 @@ def shape_metrics(area, perimeter):
 
     Le rectangle equivalent est le rectangle de meme surface et meme
     perimetre que le bassin : sa longueur sert de reference pour l'indice de
-    pente global. Il n'existe que si l'indice de compacite depasse 1,128,
-    valeur du disque ; en dessous, le bassin est plus compact qu'un cercle,
+    pente global. Il n'existe que si l'indice de compacite depasse 1,12,
+    la limite de la formule ; en dessous, le bassin est presque un cercle,
     ce qui traduit un contour trop lisse et non un cas physique.
+
+    0,28 et 1,12 vont ensemble : 4 x 0,28 / 1,12 vaut exactement 1, si bien
+    que 2 (L + l) redonne le perimetre au metre pres. Avec 1,128 a la place,
+    le rectangle perdait 0,7 % du perimetre du bassin.
     """
     if area <= 0:
         raise MetricsError("Surface nulle.")
     gravelius = 0.28 * perimeter / math.sqrt(area)
 
-    ratio = 1.128 / gravelius
+    ratio = 1.12 / gravelius
     if ratio >= 1.0:
         length = math.sqrt(area)
         width = length
     else:
         root = math.sqrt(1.0 - ratio * ratio)
-        length = (gravelius * math.sqrt(area) / 1.128) * (1.0 + root)
+        length = (gravelius * math.sqrt(area) / 1.12) * (1.0 + root)
         width = area / length
     return {
         "gravelius": gravelius,
@@ -211,7 +215,7 @@ def longest_flow_path(drainage_path, mask, outlet_rowcol, cellsize,
     rows, cols = directions.shape
     outlet_row, outlet_col = outlet_rowcol
     if not (0 <= outlet_row < rows and 0 <= outlet_col < cols):
-        raise MetricsError("Exutoire hors du raster d'ecoulement.")
+        raise MetricsError("Exutoire hors du raster d'écoulement.")
 
     size = rows * cols
     if size > np.iinfo(np.int32).max:
@@ -326,13 +330,13 @@ def compute(delineation_result, network_result=None, progress=None):
     window, mask = basin_window(mask)
     col_offset, row_offset = window[0], window[1]
     if progress is not None and window[2] * window[3] < full_shape[0] * full_shape[1]:
-        report("Fenetre du bassin : {0} x {1} px au lieu de {2} x {3}".format(
+        report("Fenêtre du bassin : {0} x {1} px au lieu de {2} x {3}".format(
             window[2], window[3], full_shape[1], full_shape[0]))
 
     area = delineation_result["area"]
     perimeter = delineation_result["perimeter"]
 
-    report("Forme et rectangle equivalent...")
+    report("Forme et rectangle équivalent...")
     values = {
         "surface_m2": area,
         "surface_km2": area / 1e6,
@@ -343,7 +347,7 @@ def compute(delineation_result, network_result=None, progress=None):
     }
     values.update(shape_metrics(area, perimeter))
 
-    report("Altimetrie et hypsometrie...")
+    report("Altimétrie et hypsométrie...")
     values.update(elevation_metrics(dem_info["path"], mask, window))
 
     report("Pentes...")
@@ -379,10 +383,12 @@ def compute(delineation_result, network_result=None, progress=None):
         if values["indice_pente_global_mkm"] else None
     )
 
-    report("Densite de drainage...")
+    report("Densité de drainage...")
     values["lineaire_hydro_km"] = None
     values["densite_drainage_kmkm2"] = None
-    if network_result is not None:
+    # En mode petit bassin versant, aucun reseau n'a ete releve : le lineaire
+    # est inconnu, et non nul.
+    if network_result is not None and not network_result.get("small_basin"):
         geometry = delineation_result["geometry"]
         linear = 0.0
         for record in network_result.get("upstream", []):

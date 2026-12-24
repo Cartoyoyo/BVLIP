@@ -155,7 +155,8 @@ def protected_areas(protected, output_path, width_cm=9.0, height_cm=5.0):
     bars = axes.barh(labels, values, color=BLEU, height=0.6)
     for bar, value in zip(bars, values):
         axes.text(value, bar.get_y() + bar.get_height() / 2,
-                  " {0:.1f} %".format(value), ha="left", va="center",
+                  " {0:.1f} %".format(value).replace(".", ","),
+                  ha="left", va="center",
                   fontsize=7, color=ARDOISE)
 
     total = protected.get("total_pct")
@@ -229,6 +230,22 @@ def masked_relief(relief, step=1):
     if not np.isfinite(grid).any():
         return None
     return grid, x, y
+
+
+def relief_bounds(relief):
+    """Altitudes extremes du bassin, (minimum, maximum).
+
+    Celles des metriques quand elles sont connues, ou a defaut celles de la
+    grille decoupee. Jamais celles de la grille entiere, qui deborde du
+    bassin : la vue annoncait 323 m pour un exutoire a 327.
+    """
+    import numpy as np
+
+    if relief.get("z_min_m") is not None:
+        return float(relief["z_min_m"]), float(relief["z_max_m"])
+    masked = masked_relief(relief)
+    grid = masked[0] if masked else np.asarray(relief["grid"], dtype=float)
+    return float(np.nanmin(grid)), float(np.nanmax(grid))
 
 
 def shade_relief(grid, exaggeration, texture=None,
@@ -393,7 +410,9 @@ def relief_figure(relief, figure, elevation=42.0, azimuth=-125.0,
     if show_title:
         axes.set_title(
             "Relief du bassin — {0:.0f} à {1:.0f} m NGF, "
-            "relief exagéré {2:.1f}×".format(low, high, exaggeration),
+            "relief exagéré {2}×".format(
+                *relief_bounds(relief),
+                "{0:.1f}".format(exaggeration).replace(".", ",")),
             fontsize=7.5, color=ARDOISE, pad=2,
         )
     figure.subplots_adjust(left=0, right=1, bottom=0,

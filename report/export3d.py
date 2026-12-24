@@ -611,6 +611,7 @@ def html_page(relief, exaggeration, texture_rgb, texts, legend=None,
         "@@RESET@@": _escape(texts["reset"]),
         "@@EXAG_LABEL@@": _escape(texts["exaggeration"]),
         "@@NOWEBGL@@": json.dumps(texts["nowebgl"]),
+        "@@DECIMAL@@": json.dumps(texts.get("decimal", ",")),
         "@@LEGEND@@": legend_html,
         "@@DATA@@": json.dumps(data, separators=(",", ":")),
     }
@@ -682,7 +683,11 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
   /* Page interactive : panneau de reglages a droite, comme dans QGIS. */
   #stage { position: absolute; top: 0; left: 0; right: 0; bottom: 0; }
   body.with-panel #stage { right: 280px; }
-  body.with-panel #legend { left: 16px; right: auto; }
+  body.interactive #legend { top: 0; bottom: 0; left: 0; right: auto;
+    width: 210px; max-width: none; max-height: none; box-sizing: border-box;
+    border-radius: 0; box-shadow: none; background: #f7f9fb;
+    border-right: 1px solid #d5dde5; }
+  body.interactive.with-legend #stage { left: 210px; }
   #panel { display: none; position: absolute; top: 0; right: 0; bottom: 0;
     width: 280px; box-sizing: border-box; overflow-y: auto;
     background: #f7f9fb; border-left: 1px solid #d5dde5;
@@ -719,6 +724,8 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
   body.interactive #panelToggle { display: block; }
   @media (max-width: 760px) {
     body.with-panel #stage { right: 0; }
+    body.interactive.with-legend #stage { left: 0; }
+    body.interactive #legend { display: none; }
     #panel { width: 88%; box-shadow: -2px 0 8px rgba(0,0,0,.2); }
   }
 </style>
@@ -1090,21 +1097,32 @@ function copy(o) {
   return out;
 }
 let cam = copy(start), exag = D.exag;
-// Camera reprise de l'adresse (#cam=yaw,pitch,dist,panX,panZ) : la fenetre
+// Zoom choisi, en proportion de la distance qui cadre tout le bassin. C'est
+// lui qu'on garde quand la place change - la legende qui apparait retrecit la
+// vue -, et non la distance, qui laisserait le modele rogne sur les bords.
+let ratio = 1;
+// Camera reprise de l'adresse (#cam=yaw,pitch,zoom,panX,panZ) : la fenetre
 // 3D de QGIS recharge la page quand l'habillage change, sans perdre la vue.
 const saved = /cam=([^&]+)/.exec(location.hash);
 if (saved) {
   const v = saved[1].split(",").map(parseFloat);
-  if (v.length === 5 && v.every(isFinite))
-    cam = { yaw: v[0], pitch: v[1], dist: v[2], panX: v[3], panZ: v[4] };
+  if (v.length === 5 && v.every(isFinite)) {
+    cam = { yaw: v[0], pitch: v[1], dist: 0, panX: v[3], panZ: v[4] };
+    ratio = v[2] > 0 ? v[2] : 1;
+  }
 }
 const exagInput = document.getElementById("exag");
 const exagValue = document.getElementById("exagValue");
 function showExag() {
   exagInput.value = exag;
-  exagValue.textContent = exag.toFixed(1) + "×";
+  exagValue.textContent = exag.toFixed(1).replace(".", @@DECIMAL@@) + "×";
 }
 showExag();
+
+function zoomRatio(dpr) {
+  if (!cam.dist || !canvas.width || !canvas.height) return ratio;
+  return cam.dist / fitDistance(canvas.width, canvas.height, dpr);
+}
 
 let pending = false;
 function draw() {
@@ -1116,12 +1134,16 @@ function draw() {
     const w = Math.round(canvas.clientWidth * dpr),
           h = Math.round(canvas.clientHeight * dpr);
     if (canvas.width !== w || canvas.height !== h) {
+      if (cam.dist && w && h) {
+        ratio = zoomRatio(dpr);       // mesure avant de changer de taille
+        cam.dist = 0;
+      }
       canvas.width = w; canvas.height = h;
     }
     if (!w || !h) return;             // canevas pas encore dimensionne
     gl.viewport(0, 0, w, h);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    if (!cam.dist) cam.dist = fitDistance(w, h, dpr);
+    if (!cam.dist) { cam.dist = fitDistance(w, h, dpr) * ratio; ratio = 1; }
     gl.uniformMatrix4fv(uM, false, viewMatrix(cam, w, h));
     gl.uniform1f(uEx, exag);
     if (textureReady)
@@ -1231,7 +1253,8 @@ window.bvlip = {
   view: setView,
   zoom: function (factor) { zoom(1 / factor); },
   camera: function () {
-    return [cam.yaw, cam.pitch, cam.dist, cam.panX, cam.panZ].join(",");
+    return [cam.yaw, cam.pitch, zoomRatio(window.devicePixelRatio || 1),
+            cam.panX, cam.panZ].join(",");
   },
   exaggeration: setExag
 };
@@ -1274,7 +1297,7 @@ function updateLegend() {
   let box = document.getElementById("legend");
   if (!box) {
     box = el("aside", { id: "legend" });
-    document.getElementById("stage").appendChild(box);
+    document.body.appendChild(box);
   }
   while (box.firstChild) box.removeChild(box.firstChild);
   box.appendChild(el("h2", null, D.ui.legend));
@@ -1294,6 +1317,10 @@ function updateLegend() {
     box.appendChild(ul);
   });
   box.style.display = any ? "" : "none";
+  // La vue cede sa place a la legende au lieu de passer dessous, et le bassin
+  // se recadre dans ce qui reste - voir draw.
+  document.body.classList[any ? "add" : "remove"]("with-legend");
+  draw();
 }
 
 function savePng() {

@@ -41,6 +41,7 @@ dependre des autres.
 """
 
 import json
+import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from qgis.core import QgsGeometry, QgsJsonUtils
@@ -89,7 +90,7 @@ ZONAGES = (
     # Quatre couches sous une seule case : elles sont rares - aucune sur
     # l'Allier - et quatre cases presque toujours vides allongeraient
     # l'onglet pour rien. Le site garde la mention de sa couche d'origine.
-    ("autres", ("patrinat_pn:parc_national", "patrinat_rb:rb",
+    ("autres", ("patrinat_pn2:pn", "patrinat_rb:rb",
                 "patrinat_bios:bios", "patrinat_aphn:aphn"),
      "Autres protections", "protection", "#FF3030"),
     ("zhim", "ZHIM",
@@ -99,11 +100,25 @@ ZONAGES = (
 # Mention ajoutee au nom d'un site du lot "autres protections", pour qu'un
 # coeur de parc national ne se confonde pas avec une reserve biologique.
 SUBLABELS = {
-    "patrinat_pn:parc_national": "cœur de parc national",
+    "patrinat_pn2:pn": "parc national",
     "patrinat_rb:rb": "réserve biologique",
     "patrinat_bios:bios": "réserve de biosphère",
     "patrinat_aphn:aphn": "arrêté de protection d'habitat naturel",
 }
+
+# La couche des parcs nationaux reunit trois zonages que tout oppose : le
+# coeur, seul soumis a la reglementation du parc, l'aire d'adhesion, ou les
+# communes suivent une charte, et les reserves integrales. Le prefixe du code
+# INPN les distingue.
+PARC_NATIONAL = "patrinat_pn2:pn"
+PARC_ZONES = (
+    ("FR33", "cœur de parc national"),
+    ("FR34", "aire d'adhésion de parc national"),
+    ("FR35", "réserve intégrale de parc national"),
+)
+
+# Le nom servi porte deja "[Aire D'Adhésion]", que la mention repeterait.
+_PARC_SUFFIXE = re.compile(r"\s*\[aire d.adh[ée]sion\]\s*$", re.IGNORECASE)
 
 # Couches servies ailleurs que par la Geoplateforme : (url, version WFS).
 #
@@ -192,19 +207,45 @@ def _sites_other(typename, basin, bbox):
             yield {name: feature[name] for name in names}, clipped
 
 
-def _sites(typename, basin, bbox):
-    """Sites d'une couche rencontrant le bassin.
+def _sous_type(typename, properties):
+    """Mention du site, et son nom debarrasse de ce qu'elle repete."""
+    if typename != PARC_NATIONAL:
+        return SUBLABELS.get(typename), properties.get("nom_site")
+    code = str(properties.get("id_mnhn") or "")
+    nom = _PARC_SUFFIXE.sub("", str(properties.get("nom_site") or ""))
+    for prefixe, mention in PARC_ZONES:
+        if code.startswith(prefixe):
+            return mention, nom
+    return SUBLABELS[PARC_NATIONAL], nom
 
-    Une table de couches - le lot "autres protections" - est parcourue couche
-    par couche, chaque site gardant la mention de la sienne.
+
+def _sites_du_lot(typenames, basin, bbox, manquantes):
+    """Sites d'un lot de couches - les "autres protections".
+
+    Chaque couche est lue pour elle-meme : une couche en panne ne doit pas
+    emporter celles qui la suivent. Elle est notee dans manquantes ; si
+    aucune n'a repondu, c'est le lot entier qui est en echec.
     """
-    if isinstance(typename, tuple):
-        for each in typename:
-            for properties, clipped in _sites(each, basin, bbox):
-                properties = dict(properties)
-                properties["_sous_type"] = SUBLABELS.get(each)
-                yield properties, clipped
-        return
+    motif = None
+    for each in typenames:
+        try:
+            lus = list(_sites(each, basin, bbox))
+        except (GeoserviceError, RuntimeError) as exc:
+            motif = exc
+            manquantes.append(SUBLABELS.get(each, each))
+            continue
+        for properties, clipped in lus:
+            properties = dict(properties)
+            mention, nom = _sous_type(each, properties)
+            properties["_sous_type"] = mention
+            properties["nom_site"] = nom
+            yield properties, clipped
+    if len(manquantes) == len(typenames):
+        raise ProtectedAreasError(str(motif))
+
+
+def _sites(typename, basin, bbox):
+    """Sites d'une couche rencontrant le bassin."""
     if typename in OTHER_SERVICES:
         yield from _sites_other(typename, basin, bbox)
         return
@@ -227,7 +268,11 @@ def _zonage(entry, basin, total, bbox):
 
     sites = []
     geometries = []
-    for properties, clipped in _sites(typename, basin, bbox):
+    manquantes = []
+    source = (_sites_du_lot(typename, basin, bbox, manquantes)
+              if isinstance(typename, tuple)
+              else _sites(typename, basin, bbox))
+    for properties, clipped in source:
         area = clipped.area()
         nom = _first(properties, NAME_KEYS) or label
         if properties.get("_sous_type"):
@@ -256,7 +301,7 @@ def _zonage(entry, basin, total, bbox):
         return {
             "cle": key, "libelle": label, "nature": nature, "couleur": color,
             "surface_ha": None, "part_pct": None, "nb_sites": 0,
-            "sites": [], "geometrie": None,
+            "sites": [], "geometrie": None, "manquantes": manquantes,
         }
 
     merged = _union(geometries)
@@ -269,6 +314,7 @@ def _zonage(entry, basin, total, bbox):
         "nb_sites": len(sites),
         "sites": sites,
         "geometrie": merged,
+        "manquantes": manquantes,
     }
 
 
@@ -340,6 +386,11 @@ def compute(basin, keys=None, progress=None):
     # table, et le rapport doit toujours lire les zonages dans le meme ordre.
     zonages = [results[e[0]] for e in entries if e[0] in results]
 
+    for zonage in zonages:
+        if zonage["manquantes"]:
+            erreurs.append("{0} : {1} non interrogée(s)".format(
+                zonage["libelle"], ", ".join(zonage["manquantes"])))
+
     # Le total est une union et non une somme : voir l'en-tete du module.
     covered = _union([z["geometrie"] for z in zonages if z["geometrie"]])
     union_area = covered.area() if covered is not None else 0.0
@@ -349,8 +400,22 @@ def compute(basin, keys=None, progress=None):
     for zonage in zonages:
         del zonage["geometrie"]
 
+    if not zonages:
+        # Aucune couche n'a repondu : un total de 0 ha se lirait comme "le
+        # bassin n'est sous aucun zonage", ce que personne n'a verifie.
+        return {
+            "zonages": [], "total_ha": None, "total_pct": None,
+            "nb_sites": None, "partiel": False, "erreurs": erreurs,
+            "non_interroges": [e[0] for e in entries],
+            "source": "INPN / Patrinat (Géoplateforme)",
+        }
+
     return {
         "zonages": zonages,
+        # Les zonages qui n'ont pas repondu, et l'etat du total : il lui
+        # manque alors leur part, il faut le dire a cote du chiffre.
+        "non_interroges": [e[0] for e in entries if e[0] not in results],
+        "partiel": bool(erreurs),
         "total_ha": union_area / 1e4,
         # L'union est deja decoupee sur le bassin : elle ne peut pas le
         # deborder, et le plafond ne corrige qu'une derive d'arrondi qui

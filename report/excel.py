@@ -17,6 +17,8 @@ absence, la fonction renvoie None et seul le PDF est produit.
 import os
 from datetime import datetime
 
+from ..core import reserves
+
 # Couleurs, reprises de la mise en page A4.
 ARDOISE = "FF2C3E50"
 BLEU = "FF2980B9"
@@ -283,6 +285,20 @@ def build_workbook(values, land_cover, streams_layer, charts_paths, map_image,
         rows_used = height // ROW_HEIGHT_PX + 2
     row = IMAGE_ROW + rows_used
 
+    # --- Les reserves, avant les chiffres qu'elles concernent
+    notes = reserves.textes(result)
+    if notes:
+        row = _write_section(sheet, row, "Réserves", styles)
+        for note in notes:
+            sheet.merge_cells("A{0}:B{0}".format(row))
+            cell = sheet["A{0}".format(row)]
+            cell.value = "• " + note
+            cell.font = styles["label"]
+            cell.alignment = styles["left"]
+            sheet.row_dimensions[row].height = 14 * (1 + len(note) // 105)
+            row += 1
+        row += 1
+
     # --- Les caracteristiques, section par section
     for section, names in REPORT_SECTIONS:
         pairs = [(n, ALIASES.get(n, n), values.get(n))
@@ -330,10 +346,12 @@ def build_workbook(values, land_cover, streams_layer, charts_paths, map_image,
                      result.get("pressions"), styles)
     _sheet_indicateurs(book, values, styles)
     _sheet_sources(book, styles)
-    _sheet_streams(book, streams_layer, styles)
+    _sheet_streams(book, streams_layer, styles,
+                   (result.get("delineation") or {}).get("geometry"))
     # La synthese est ecrite en dernier, parce que ses liens visent des
     # onglets qui doivent deja exister, puis remise en tete du classeur.
-    _sheet_synthese(book, values, title, subtitle, styles)
+    _sheet_synthese(book, values, title, subtitle, styles, notes,
+                    result.get("non_interroges") or ())
 
     # L'avertissement du PDF, en pied d'impression de chaque onglet.
     from .layout import AVERTISSEMENT
@@ -381,7 +399,7 @@ SYNTHESE = (
     )),
     ("Nature et biodiversité", "2E9E5B", "Nature et biodiversité", (
         ("zonage_pct", "Sous zonage environnemental", '0.0" %"',
-         "{zonage_nb} sites, sans double compte", True, None),
+         "{zonage_nb} site(s), sans double compte", True, None),
         ("gbif_esp_nb", "Espèces observées (GBIF)", "#,##0",
          "{gbif_obs_nb} observations publiées", False, None),
     )),
@@ -515,9 +533,11 @@ def _tile(sheet, top, left, color, label, value, fmt, sub, link, bar):
     sheet.row_dimensions[top + 3].height = 15
 
 
-def _sheet_synthese(book, values, title, subtitle, styles):
-    """Onglet de tete : les indicateurs majeurs en tuiles, par theme."""
-    from openpyxl.styles import Font
+def _sheet_synthese(book, values, title, subtitle, styles, notes=(),
+                    missing=()):
+    """Onglet de tete : les reserves s'il y en a, puis les indicateurs
+    majeurs en tuiles, par theme."""
+    from openpyxl.styles import Alignment, Font
     from openpyxl.utils import get_column_letter
 
     sheet = book.create_sheet("Synthèse", 0)
@@ -537,11 +557,31 @@ def _sheet_synthese(book, values, title, subtitle, styles):
     # Grandeurs derivees, que les sous-titres citent sans qu'elles soient
     # des champs du bassin.
     values = dict(values)
-    if values.get("population_est") is not None and values.get("surface_km2"):
-        values["densite_hab_km2"] = (values["population_est"]
-                                     / values["surface_km2"])
+    population = values.get("population_est")
+    if isinstance(population, (int, float)) and values.get("surface_km2"):
+        values["densite_hab_km2"] = population / values["surface_km2"]
+    # Une tuile absente veut dire "non demandé" : celle d'un service en panne
+    # est donc posee, et le dit.
+    values = reserves.completer(
+        values, missing,
+        [tile[0] for _t, _c, _d, tiles in SYNTHESE for tile in tiles])
 
     row = 4
+    if notes:
+        cell = sheet.cell(row, 2, "Réserves")
+        cell.font = Font(name="Calibri", size=11, bold=True, color="FFB03A2E")
+        row += 1
+        for note in notes:
+            sheet.merge_cells(start_row=row, start_column=2,
+                              end_row=row, end_column=12)
+            cell = sheet.cell(row, 2, "• " + note)
+            cell.font = Font(name="Calibri", size=10, color=ARDOISE)
+            cell.alignment = Alignment(vertical="top", wrap_text=True)
+            # Excel n'ajuste pas la hauteur d'une cellule fusionnee : elle
+            # est posee d'apres la longueur, cent trente signes par ligne.
+            sheet.row_dimensions[row].height = 13.5 * (1 + len(note) // 125)
+            row += 1
+        row += 1
     for theme, color, detail, tiles in SYNTHESE:
         posees = [tile for tile in tiles
                   if values.get(tile[0]) not in (None, "")]
@@ -657,7 +697,10 @@ def _sheet_land_cover(book, land_cover, styles):
     corine = (land_cover or {}).get("corine") or {}
     classes = corine.get("classes") or []
     carhab = (land_cover or {}).get("carhab") or {}
-    if not classes and not carhab.get("nb"):
+    # Une source en panne ne doit pas emporter l'onglet des autres.
+    if not (classes or carhab.get("nb")
+            or ((land_cover or {}).get("foret") or {}).get("formations")
+            or (land_cover or {}).get("bati")):
         return
     sheet = book.create_sheet("Occupation du sol")
     sheet.sheet_view.showGridLines = False
@@ -947,7 +990,10 @@ def _sheet_protected(book, protected, styles, gbif=None):
         # zonages se recouvrent, et la somme des lignes depasse couramment la
         # surface du bassin.
         row += 1
-        sheet["A{0}".format(row)] = "Total sous zonage, sans double compte"
+        sheet["A{0}".format(row)] = (
+            "Total partiel sous zonage, sans double compte"
+            if (protected or {}).get("partiel")
+            else "Total sous zonage, sans double compte")
         sheet["A{0}".format(row)].font = styles["value"]
         sheet["D{0}".format(row)] = (protected or {}).get("total_ha")
         sheet["D{0}".format(row)].number_format = "0.00"
@@ -1315,12 +1361,12 @@ SOURCES = (
     ("Zonages environnementaux",
      "ZNIEFF I et II, ZSC, ZPS, arrêté de protection de biotope, réserves "
      "naturelles nationale et régionale, parc naturel régional, Ramsar, "
-     "conservatoires d'espaces naturels, cœurs de parc national, réserves "
+     "conservatoires d'espaces naturels, parcs nationaux, réserves "
      "biologiques, réserves de biosphère, arrêtés de protection d'habitat",
      "INPN / Patrinat — Géoplateforme, WFS",
      "patrinat_znieff1, patrinat_znieff2, patrinat_sic, patrinat_zps, "
      "patrinat_apb, patrinat_rnn, patrinat_rnr, patrinat_pnr, "
-     "patrinat_ramsar, patrinat_cen, patrinat_pn, patrinat_rb, "
+     "patrinat_ramsar, patrinat_cen, patrinat_pn2, patrinat_rb, "
      "patrinat_bios, patrinat_aphn"),
     ("Zonages environnementaux", "Zones humides et tourbières BCAE",
      "Géoplateforme, WFS", "TOURBIERES_ZONES-HUMIDES.BCAE:bcae"),
@@ -1450,17 +1496,25 @@ def _sheet_sources(book, styles):
     _setup_a4(sheet, row, "D")
 
 
-def _sheet_streams(book, streams_layer, styles):
-    """Releve des cours d'eau amont, avec la longueur de chaque troncon."""
+def _sheet_streams(book, streams_layer, styles, basin=None):
+    """Releve des cours d'eau amont, avec la longueur de chaque troncon.
+
+    Le troncon qui porte l'exutoire se prolonge vers l'aval, hors du bassin :
+    additionner les troncons entiers donnait un total superieur au lineaire
+    annonce partout ailleurs. La part comprise dans le bassin a donc sa
+    colonne, et c'est elle que le total additionne.
+    """
     if streams_layer is None or not streams_layer.featureCount():
         return
     sheet = book.create_sheet("Cours d'eau amont")
     sheet.sheet_view.showGridLines = False
     sheet.column_dimensions["A"].width = 40
     sheet.column_dimensions["B"].width = 26
+    sheet.column_dimensions["C"].width = 26
 
     for column, label in (("A", "Identifiant BD TOPO du tronçon"),
-                          ("B", "Longueur du tronçon (m)")):
+                          ("B", "Longueur du tronçon (m)"),
+                          ("C", "Dont dans le bassin (m)")):
         cell = sheet["{0}1".format(column)]
         cell.value = label
         cell.font = styles["section"]
@@ -1471,16 +1525,21 @@ def _sheet_streams(book, streams_layer, styles):
     for feature in streams_layer.getFeatures():
         sheet["A{0}".format(row)] = feature["cleabs"]
         length = feature["longueur_m"] or 0.0
-        sheet["B{0}".format(row)] = length
-        sheet["B{0}".format(row)].number_format = "#,##0.0"
-        for column in "AB":
+        inside = length
+        if basin is not None:
+            clipped = feature.geometry().intersection(basin)
+            inside = 0.0 if clipped.isEmpty() else clipped.length()
+        for column, value in (("B", length), ("C", inside)):
+            sheet["{0}{1}".format(column, row)] = value
+            sheet["{0}{1}".format(column, row)].number_format = "#,##0.0"
+        for column in "ABC":
             sheet["{0}{1}".format(column, row)].border = styles["rule"]
-        total += length
+        total += inside
         row += 1
 
-    sheet["A{0}".format(row + 1)] = "Linéaire total (m)"
+    sheet["A{0}".format(row + 1)] = "Linéaire total dans le bassin (m)"
     sheet["A{0}".format(row + 1)].font = styles["value"]
-    sheet["B{0}".format(row + 1)] = total
-    sheet["B{0}".format(row + 1)].number_format = "#,##0.0"
-    sheet["B{0}".format(row + 1)].font = styles["value"]
-    _setup_a4(sheet, row + 1)
+    sheet["C{0}".format(row + 1)] = total
+    sheet["C{0}".format(row + 1)].number_format = "#,##0.0"
+    sheet["C{0}".format(row + 1)].font = styles["value"]
+    _setup_a4(sheet, row + 1, "C")

@@ -41,7 +41,7 @@ EXPECTED_FAILURES = (
     GeoserviceError, NetworkError, DemError, DelineationError,
 )
 
-TRACE_HINT = "trace complete dans le journal de QGIS, onglet BVLIP"
+TRACE_HINT = "trace complète dans le journal de QGIS, onglet BVLIP"
 
 
 class BvlipTask(QgsTask):

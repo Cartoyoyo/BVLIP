@@ -175,22 +175,22 @@ class OversizeBasinError(NetworkError):
         self.state = state
         if stuck:
             message = (
-                "Bassin trop grand pour etre calcule : le chevelu continue "
-                "au-dela de l'emprise interrogee, et la moindre emprise plus "
-                "large porterait {0} troncons quand le traitement en charge "
-                "{1} au plus. Le bassin rendu serait tronque.".format(
+                "Bassin trop grand pour être calculé : le chevelu continue "
+                "au-delà de l'emprise interrogée, et la moindre emprise plus "
+                "large porterait {0} tronçons quand le traitement en charge "
+                "{1} au plus. Le bassin rendu serait tronqué.".format(
                     feature_count, budget)
             )
         else:
             message = (
-                "Bassin trop grand pour etre calcule : l'emprise a "
-                "interroger ({0}, {1:.0f} km2) porte {2} troncons, quand le "
+                "Bassin trop grand pour être calculé : l'emprise à "
+                "interroger ({0}, {1:.0f} km²) porte {2} tronçons, quand le "
                 "traitement en charge {3} au plus.".format(
                     scale, extent_km2, feature_count, budget)
             )
         super().__init__(
             message + " Choisissez un exutoire plus en amont, ou demandez "
-            "explicitement le calcul integral."
+            "explicitement le calcul intégral."
         )
 
 
@@ -413,7 +413,7 @@ def _bbox_of(records, margin):
         bounds[2] = max(bounds[2], box.xMaximum())
         bounds[3] = max(bounds[3], box.yMaximum())
     if bounds is None:
-        raise NetworkError("Aucun troncon amont a delimiter.")
+        raise NetworkError("Aucun tronçon amont à délimiter.")
     return (bounds[0] - margin, bounds[1] - margin,
             bounds[2] + margin, bounds[3] + margin)
 
@@ -564,7 +564,7 @@ def upstream_extent(x, y, snap_radius=50.0, margin=DIVIDE_MARGIN,
         record = resume["record"]
         distance = resume["distance"]
         snapped = resume["snapped"]
-        report("Reprise : {0} dalles et {1} troncons deja en memoire.".format(
+        report("Reprise : {0} dalles et {1} tronçons déjà en mémoire.".format(
             len(loaded), len(network)))
     else:
         network = HydroNetwork()
@@ -572,7 +572,7 @@ def upstream_extent(x, y, snap_radius=50.0, margin=DIVIDE_MARGIN,
         record = distance = snapped = None
         seed, zone = seed_extent(x, y)
         report("Zone hydrographique : {0}".format(
-            (zone or {}).get("toponyme") or "non identifiee"))
+            (zone or {}).get("toponyme") or "non identifiée"))
 
     def fetch(keys):
         """Charge les dalles demandees, en groupant ce qui est contigu.
@@ -653,15 +653,15 @@ def upstream_extent(x, y, snap_radius=50.0, margin=DIVIDE_MARGIN,
         if len(network) >= budget:
             if not allow_oversize:
                 refuse("chevelu en cours de remontee")
-            report("Budget de {0} troncons atteint : chevelu "
+            report("Budget de {0} tronçons atteint : chevelu "
                    "incomplet.".format(budget))
             truncated = True
             break
 
-        report("Vague {0} : {1} dalle(s) a charger, {2} troncons amont "
+        report("Vague {0} : {1} dalle(s) à charger, {2} tronçons amont "
                "connus".format(iterations, len(wave), len(upstream)))
         fetch(wave)
-        report("  {0} dalles chargees, {1} troncons en memoire".format(
+        report("  {0} dalles chargées, {1} tronçons en mémoire".format(
             len(loaded), len(network)))
     else:
         truncated = True
@@ -671,7 +671,7 @@ def upstream_extent(x, y, snap_radius=50.0, margin=DIVIDE_MARGIN,
         refuse("chevelu incomplet")
 
     upstream = network.upstream_of(record)
-    report("Chevelu amont : {0} troncons, {1} dalles chargees, {2} troncons "
+    report("Chevelu amont : {0} tronçons, {1} dalles chargées, {2} tronçons "
            "lus en tout".format(len(upstream), len(loaded), len(network)))
 
     result = {

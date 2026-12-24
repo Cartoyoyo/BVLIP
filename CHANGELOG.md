@@ -3,6 +3,39 @@
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), et le
 plugin la [gestion sémantique de version](https://semver.org/lang/fr/).
 
+## [1.4.1] - 2026-12-24
+
+### Ajouté
+
+- **Encadré « Réserves »** en première page du PDF et dans le classeur :
+  bassin coupé à la frontière, mode petit bassin, services sans réponse.
+- Vue 3D exportée : la légende a sa propre place, le bassin se recadre.
+
+### Modifié
+
+- **Autres protections** : couche à jour des parcs nationaux, cœur et aire
+  d'adhésion distingués ; une couche en panne n'emporte plus les autres.
+- **Rectangle équivalent** : constantes cohérentes avec l'indice de
+  Gravelius. Longueur, largeur, indice de pente global et dénivelée
+  spécifique changent légèrement.
+- Relevé des cours d'eau (classeur) : part de chaque tronçon comprise dans
+  le bassin, sur laquelle porte désormais le total.
+- PDF : moins de pages presque vides, références longues repliées, virgule
+  décimale partout.
+
+### Corrigé
+
+- Une erreur de GRASS pouvait faire réutiliser le relief du calcul précédent.
+- Un service en panne donnait « 0 » ; la donnée est maintenant « non
+  interrogée ».
+- Le classeur échouait quand la population n'était pas demandée.
+- Rapport, aperçu et vue 3D fonctionnent quand des couches ont été retirées
+  du projet, et restent disponibles après un second calcul annulé.
+- Clic en mer ou hors de France : message clair au lieu d'une erreur.
+- Vue 3D : altitude minimale du bassin et non de son emprise, fenêtre bornée
+  à l'écran.
+- Accents, pluriels, noms propres et boutons des réglages traduits.
+
 ## [1.4.0] - 2026-11-09
 
 ### Ajouté

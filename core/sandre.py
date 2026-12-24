@@ -22,6 +22,7 @@ Deux limites du serveur commandent la facon de s'en servir :
     nationale avant de filtrer localement.
 """
 
+from qgis.PyQt.QtCore import QCoreApplication
 from qgis.core import (
     QgsFeatureRequest, QgsGeometry, QgsPointXY, QgsRectangle, QgsVectorLayer,
 )
@@ -29,18 +30,45 @@ from qgis.core import (
 URL = "https://services.sandre.eaufrance.fr/geo/sandre"
 
 
-def layer(typename):
-    """Couche WFS Sandre prete a etre interrogee, ou None si elle echoue.
+class SandreError(RuntimeError):
+    """Le service n'a pas repondu, ou pas entierement."""
 
-    Renvoyer None plutot que lever : une couche indisponible prive le rapport
-    d'une ligne, elle n'a pas a faire echouer le traitement.
+
+def layer(typename):
+    """Couche WFS Sandre prete a etre interrogee.
+
+    Leve SandreError si le service ne repond pas. Rendre None en silence
+    faisait passer une panne pour une absence : le rapport annoncait "0
+    obstacle" ou "aucun SAGE" sur un bassin qui en porte. L'appelant attrape
+    l'erreur, laisse le champ vide et le dit.
     """
     uri = (
         "restrictToRequestBBOX='1' srsname='EPSG:2154' typename='{0}' "
         "url='{1}' version='1.1.0'"
     ).format(typename, URL)
     result = QgsVectorLayer(uri, typename, "WFS")
-    return result if result.isValid() else None
+    if not result.isValid():
+        raise SandreError("le service du Sandre ne répond pas")
+    return result
+
+
+def entities(source, request):
+    """Entites d'une couche, en verifiant que la lecture est allee au bout.
+
+    Une requete qui echoue en cours de route rend une liste vide ou tronquee,
+    sans lever : le client WFS de QGIS se contente de noter l'erreur dans le
+    fournisseur de donnees. Elle est donc relue apres coup.
+    """
+    provider = source.dataProvider()
+    provider.clearErrors()
+    for feature in source.getFeatures(request):
+        yield feature
+    # L'erreur est signalee depuis un autre fil : elle attend dans la file
+    # d'evenements du fournisseur tant qu'on ne l'en sort pas.
+    QCoreApplication.sendPostedEvents(provider, 0)
+    if provider.hasErrors():
+        raise SandreError("réponse incomplète du service du Sandre ({0})".format(
+            str(provider.errors()[0]).strip()[:120]))
 
 
 def attributes(feature):
@@ -80,14 +108,12 @@ def features_in(typename, geometry):
     fait couramment le double de la surface.
     """
     source = layer(typename)
-    if source is None:
-        return
     box = geometry.boundingBox()
     request = QgsFeatureRequest().setFilterRect(
         QgsRectangle(box.xMinimum(), box.yMinimum(),
                      box.xMaximum(), box.yMaximum())
     )
-    for feature in source.getFeatures(request):
+    for feature in entities(source, request):
         shape = feature.geometry()
         if shape.isEmpty() or not shape.intersects(geometry):
             continue
@@ -103,8 +129,6 @@ def features_at(typename, x, y, radius=0.0):
     viennent en premier.
     """
     source = layer(typename)
-    if source is None:
-        return []
     point = QgsGeometry.fromPointXY(QgsPointXY(x, y))
     span = max(radius, 1.0)
     request = QgsFeatureRequest().setFilterRect(
@@ -112,7 +136,7 @@ def features_at(typename, x, y, radius=0.0):
     )
     inside = []
     near = []
-    for feature in source.getFeatures(request):
+    for feature in entities(source, request):
         shape = feature.geometry()
         if shape.isEmpty():
             continue

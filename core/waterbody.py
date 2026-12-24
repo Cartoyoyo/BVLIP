@@ -62,16 +62,13 @@ def find_water_body(x, y, radius=SEARCH_RADIUS, detailed=False):
     qu'une ligne.
     """
     catchments = _layer(LAYER_CATCHMENT)
-    if catchments is None:
-        return None
-
     point = QgsGeometry.fromPointXY(QgsPointXY(x, y))
     rectangle = QgsRectangle(x - radius, y - radius, x + radius, y + radius)
     request = QgsFeatureRequest().setFilterRect(rectangle)
 
     chosen = None
     fallback = None
-    for feature in catchments.getFeatures(request):
+    for feature in sandre.entities(catchments, request):
         geometry = feature.geometry()
         if geometry.contains(point):
             chosen = feature
@@ -178,8 +175,9 @@ def _river_details(code_eu):
     emprise ne la trouverait pas.
     """
     empty = {}
-    rivers = _layer(LAYER_RIVER)
-    if rivers is None:
+    try:
+        rivers = _layer(LAYER_RIVER)
+    except sandre.SandreError:      # complement de confort, voir plus haut
         return empty
     expression = "\"CdEuMasseDEau\" = '{0}'".format(code_eu.replace("'", "''"))
     request = QgsFeatureRequest().setFilterExpression(expression)

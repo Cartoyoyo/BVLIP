@@ -78,39 +78,39 @@ CLC_LABELS = {
     "111": "Tissu urbain continu",
     "112": "Tissu urbain discontinu",
     "121": "Zones industrielles ou commerciales",
-    "122": "Reseaux routier et ferroviaire",
+    "122": "Réseaux routier et ferroviaire",
     "123": "Zones portuaires",
-    "124": "Aeroports",
-    "131": "Extraction de materiaux",
-    "132": "Decharges",
+    "124": "Aéroports",
+    "131": "Extraction de matériaux",
+    "132": "Décharges",
     "133": "Chantiers",
     "141": "Espaces verts urbains",
-    "142": "Equipements sportifs et de loisirs",
-    "211": "Terres arables hors perimetres d'irrigation",
-    "212": "Perimetres irrigues en permanence",
-    "213": "Rizieres",
+    "142": "Équipements sportifs et de loisirs",
+    "211": "Terres arables hors périmètres d'irrigation",
+    "212": "Périmètres irrigués en permanence",
+    "213": "Rizières",
     "221": "Vignobles",
     "222": "Vergers et petits fruits",
     "223": "Oliveraies",
     "231": "Prairies",
-    "241": "Cultures annuelles associees aux cultures permanentes",
-    "242": "Systemes culturaux et parcellaires complexes",
+    "241": "Cultures annuelles associées aux cultures permanentes",
+    "242": "Systèmes culturaux et parcellaires complexes",
     "243": "Surfaces agricoles interrompues par des espaces naturels",
     "244": "Territoires agroforestiers",
-    "311": "Forets de feuillus",
-    "312": "Forets de coniferes",
-    "313": "Forets melangees",
-    "321": "Pelouses et paturages naturels",
+    "311": "Forêts de feuillus",
+    "312": "Forêts de conifères",
+    "313": "Forêts mélangées",
+    "321": "Pelouses et pâturages naturels",
     "322": "Landes et broussailles",
-    "323": "Vegetation sclerophylle",
-    "324": "Foret et vegetation arbustive en mutation",
+    "323": "Végétation sclérophylle",
+    "324": "Forêt et végétation arbustive en mutation",
     "331": "Plages, dunes et sable",
     "332": "Roches nues",
-    "333": "Vegetation clairsemee",
-    "334": "Zones incendiees",
-    "335": "Glaciers et neiges eternelles",
-    "411": "Marais interieurs",
-    "412": "Tourbieres",
+    "333": "Végétation clairsemée",
+    "334": "Zones incendiées",
+    "335": "Glaciers et neiges éternelles",
+    "411": "Marais intérieurs",
+    "412": "Tourbières",
     "421": "Marais maritimes",
     "422": "Marais salants",
     "423": "Zones intertidales",
@@ -118,13 +118,13 @@ CLC_LABELS = {
     "512": "Plans d'eau",
     "521": "Lagunes littorales",
     "522": "Estuaires",
-    "523": "Mers et oceans",
+    "523": "Mers et océans",
 }
 
 CLC_LEVEL1 = {
-    "1": "Territoires artificialises",
+    "1": "Territoires artificialisés",
     "2": "Territoires agricoles",
-    "3": "Forets et milieux semi-naturels",
+    "3": "Forêts et milieux semi-naturels",
     "4": "Zones humides",
     "5": "Surfaces en eau",
 }
@@ -251,7 +251,7 @@ def corine(basin, progress=None):
         "classes": classes,
         "niveaux1": groups,
         "couverture_pct": 100.0 * covered / total,
-        "source": "Corine Land Cover 2018 (unite minimale 25 ha)",
+        "source": "Corine Land Cover 2018 (unité minimale 25 ha)",
     }
 
 
@@ -263,7 +263,7 @@ def built_up(basin, progress=None):
     delimitent les hameaux avec leurs abords.
     """
     if progress:
-        progress("Bati BD TOPO...")
+        progress("Bâti BD TOPO...")
     total = basin.area()
     bbox = _bbox(basin)
     result = {}

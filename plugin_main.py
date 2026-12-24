@@ -84,7 +84,7 @@ class BvlipPlugin:
             return
         if removed:
             QgsMessageLog.logMessage(
-                "{0} repertoire(s) de travail abandonne(s) efface(s).".format(
+                "{0} répertoire(s) de travail abandonné(s) effacé(s).".format(
                     removed),
                 "BVLIP", Qgis.MessageLevel.Info,
             )
